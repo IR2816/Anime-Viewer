@@ -1,0 +1,477 @@
+import 'package:flutter/material.dart';
+import '../models/anime_model.dart';
+import '../theme/app_theme.dart';
+import '../services/anime_api_service.dart';
+import '../widgets/anime_video_card.dart';
+
+class ExploreScreen extends StatefulWidget {
+  final String provider;
+  final bool isActive;
+
+  const ExploreScreen({
+    super.key,
+    required this.provider,
+    this.isActive = true,
+  });
+
+  @override
+  State<ExploreScreen> createState() => _ExploreScreenState();
+}
+
+class _ExploreScreenState extends State<ExploreScreen>
+    with SingleTickerProviderStateMixin {
+  final _apiService = AnimeApiService();
+
+  late TabController _tabController;
+  bool _isLoading = true;
+  bool _hasLoaded = false;
+  bool _isScheduleLoading = false;
+  bool _isGenreLoading = false;
+  String? _scheduleError;
+  String? _genreError;
+
+  List<ScheduleDay> _schedules = [];
+  List<GenreItem> _genres = [];
+  String? _selectedGenre;
+  List<AnimeItem> _genreAnimeList = [];
+  bool _isLoadingGenreAnime = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 2, vsync: this);
+    if (widget.isActive) _loadData();
+  }
+
+  @override
+  void didUpdateWidget(covariant ExploreScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.provider != widget.provider) {
+      _hasLoaded = false;
+      _schedules = [];
+      _genres = [];
+      _selectedGenre = null;
+      _genreAnimeList = [];
+      if (widget.isActive) _loadData();
+    } else if (!oldWidget.isActive && widget.isActive && !_hasLoaded) {
+      _loadData();
+    }
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadData() async {
+    if (widget.provider != 'otakudesu') {
+      setState(() {
+        _hasLoaded = true;
+        _isLoading = false;
+        _scheduleError = null;
+        _genreError = null;
+      });
+      return;
+    }
+
+    _hasLoaded = true;
+    setState(() {
+      _isLoading = true;
+      _scheduleError = null;
+      _genreError = null;
+    });
+
+    List<ScheduleDay> schedules = [];
+    List<GenreItem> genres = [];
+    String? scheduleError;
+    String? genreError;
+    try {
+      schedules = await _apiService.getSchedule();
+    } catch (e) {
+      scheduleError = AnimeApiService.readableError(e);
+    }
+    try {
+      genres = await _apiService.getGenres();
+    } catch (e) {
+      genreError = AnimeApiService.readableError(e);
+    }
+
+    if (mounted) {
+      setState(() {
+        _schedules = schedules;
+        _genres = genres;
+        _scheduleError = scheduleError;
+        _genreError = genreError;
+        _isLoading = false;
+      });
+    }
+  }
+
+  Future<void> _retrySchedule() async {
+    setState(() {
+      _isScheduleLoading = true;
+      _scheduleError = null;
+    });
+    try {
+      final schedules = await _apiService.getSchedule(forceRefresh: true);
+      if (mounted) setState(() => _schedules = schedules);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _scheduleError = AnimeApiService.readableError(e));
+      }
+    } finally {
+      if (mounted) setState(() => _isScheduleLoading = false);
+    }
+  }
+
+  Future<void> _retryGenres() async {
+    setState(() {
+      _isGenreLoading = true;
+      _genreError = null;
+    });
+    try {
+      final genres = await _apiService.getGenres(forceRefresh: true);
+      if (mounted) setState(() => _genres = genres);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _genreError = AnimeApiService.readableError(e));
+      }
+    } finally {
+      if (mounted) setState(() => _isGenreLoading = false);
+    }
+  }
+
+  Future<void> _loadGenreAnime(String genreSlug, String genreTitle) async {
+    setState(() {
+      _selectedGenre = genreTitle;
+      _isLoadingGenreAnime = true;
+    });
+
+    try {
+      final list = await _apiService.getAnimeByGenre(genreSlug);
+      if (mounted) {
+        setState(() {
+          _genreAnimeList = list;
+          _isLoadingGenreAnime = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _genreAnimeList = [];
+          _isLoadingGenreAnime = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.provider != 'otakudesu') {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Icon(
+                Icons.travel_explore,
+                size: 54,
+                color: AppTheme.ytTextTertiary,
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Jadwal dan genre belum tersedia untuk ${widget.provider.toUpperCase()}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: AppTheme.ytTextPrimary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Gunakan Beranda atau Pencarian untuk menjelajahi provider ini. Tidak ada request katalog lain yang dijalankan.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: AppTheme.ytTextSecondary,
+                  fontSize: 12,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        // Explore Tabs: Jadwal Rilis & Kategori Genre
+        Container(
+          color: AppTheme.ytBackground,
+          child: TabBar(
+            controller: _tabController,
+            indicatorColor: AppTheme.ytRed,
+            indicatorWeight: 3,
+            labelColor: AppTheme.ytTextPrimary,
+            unselectedLabelColor: AppTheme.ytTextSecondary,
+            labelStyle: const TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+            ),
+            tabs: const [
+              Tab(
+                icon: Icon(Icons.calendar_month_outlined, size: 20),
+                text: 'Jadwal Rilis Harian',
+              ),
+              Tab(
+                icon: Icon(Icons.grid_view_rounded, size: 20),
+                text: 'Jelajah Genre',
+              ),
+            ],
+          ),
+        ),
+
+        Expanded(
+          child: _isLoading
+              ? const Center(
+                  child: CircularProgressIndicator(color: AppTheme.ytRed),
+                )
+              : TabBarView(
+                  controller: _tabController,
+                  children: [
+                    // Tab 1: Weekly Schedule
+                    _buildScheduleView(),
+
+                    // Tab 2: Genres Grid & Filter
+                    _buildGenresView(),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildScheduleView() {
+    if (_isScheduleLoading) {
+      return const Center(
+        child: CircularProgressIndicator(color: AppTheme.ytRed),
+      );
+    }
+    if (_scheduleError != null) {
+      return _buildTabError(_scheduleError!, _retrySchedule);
+    }
+    if (_schedules.isEmpty) {
+      return const Center(
+        child: Text(
+          'Jadwal rilis tidak tersedia',
+          style: TextStyle(color: AppTheme.ytTextSecondary),
+        ),
+      );
+    }
+
+    return DefaultTabController(
+      length: _schedules.length,
+      child: Column(
+        children: [
+          // Day Pills (Senin, Selasa, etc.)
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: TabBar(
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              indicatorSize: TabBarIndicatorSize.tab,
+              indicator: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+                color: AppTheme.ytRed,
+              ),
+              labelColor: Colors.white,
+              unselectedLabelColor: AppTheme.ytTextSecondary,
+              dividerColor: Colors.transparent,
+              labelPadding: const EdgeInsets.symmetric(horizontal: 14),
+              tabs: _schedules.map((s) => Tab(text: s.day)).toList(),
+            ),
+          ),
+          Expanded(
+            child: TabBarView(
+              children: _schedules.map((s) {
+                if (s.animeList.isEmpty) {
+                  return Center(
+                    child: Text(
+                      'Tidak ada jadwal untuk hari ${s.day}',
+                      style: const TextStyle(color: AppTheme.ytTextSecondary),
+                    ),
+                  );
+                }
+                return ListView.builder(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  itemCount: s.animeList.length,
+                  itemBuilder: (context, index) {
+                    return AnimeVideoCard(item: s.animeList[index]);
+                  },
+                );
+              }).toList(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGenresView() {
+    if (_isGenreLoading) {
+      return const Center(
+        child: CircularProgressIndicator(color: AppTheme.ytRed),
+      );
+    }
+    if (_genreError != null) {
+      return _buildTabError(_genreError!, _retryGenres);
+    }
+    if (_selectedGenre != null) {
+      // Show selected genre list
+      return Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            color: AppTheme.ytSurface,
+            child: Row(
+              children: [
+                IconButton(
+                  icon: const Icon(
+                    Icons.arrow_back,
+                    color: AppTheme.ytTextPrimary,
+                  ),
+                  onPressed: () => setState(() => _selectedGenre = null),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Genre: $_selectedGenre',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                    color: AppTheme.ytTextPrimary,
+                  ),
+                ),
+                const Spacer(),
+                if (!_isLoadingGenreAnime)
+                  Text(
+                    '${_genreAnimeList.length} Judul',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.ytTextSecondary,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: _isLoadingGenreAnime
+                ? const Center(
+                    child: CircularProgressIndicator(color: AppTheme.ytRed),
+                  )
+                : _genreAnimeList.isEmpty
+                ? const Center(
+                    child: Text(
+                      'Tidak ada anime pada genre ini.',
+                      style: TextStyle(color: AppTheme.ytTextSecondary),
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    itemCount: _genreAnimeList.length,
+                    itemBuilder: (context, index) {
+                      return AnimeVideoCard(item: _genreAnimeList[index]);
+                    },
+                  ),
+          ),
+        ],
+      );
+    }
+
+    // Show Grid of all available genres
+    return GridView.builder(
+      padding: const EdgeInsets.all(12),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        childAspectRatio: 2.4,
+        crossAxisSpacing: 10,
+        mainAxisSpacing: 10,
+      ),
+      itemCount: _genres.length,
+      itemBuilder: (context, index) {
+        final genre = _genres[index];
+        return InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => _loadGenreAnime(genre.genreId, genre.title),
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [AppTheme.ytSurfaceElevated, AppTheme.ytSurface],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppTheme.ytBorder, width: 0.5),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Row(
+              children: [
+                const Icon(Icons.tag, color: AppTheme.ytRed, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    genre.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                      color: AppTheme.ytTextPrimary,
+                    ),
+                  ),
+                ),
+                const Icon(
+                  Icons.arrow_forward_ios,
+                  size: 12,
+                  color: AppTheme.ytTextSecondary,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildTabError(String message, Future<void> Function() onRetry) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.error_outline, color: AppTheme.ytRed, size: 48),
+            const SizedBox(height: 12),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppTheme.ytTextSecondary),
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Coba Lagi'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.ytRed,
+                foregroundColor: Colors.white,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

@@ -1,0 +1,5 @@
+# Salin file ini menjadi android/key.properties dan jangan commit hasilnya.
+storeFile=upload-keystore.jks
+storePassword=GANTI_DENGAN_PASSWORD_KUAT
+keyAlias=upload
+keyPassword=GANTI_DENGAN_PASSWORD_KUAT

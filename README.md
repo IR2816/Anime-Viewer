@@ -1,0 +1,185 @@
+# AnimeTube
+
+AnimeTube adalah aplikasi Flutter dengan tampilan dark bergaya YouTube untuk mencari, menjelajahi, dan menonton anime dari beberapa provider dalam satu aplikasi. Data katalog dan tautan streaming diperoleh melalui REST API; proyek ini bukan backend maupun scraper.
+
+> [!WARNING]
+> API publik memiliki batas **50 request per menit**. AnimeTube memakai batas internal yang lebih aman, yaitu **45 request per 60 detik**, cache lima menit, deduplikasi request, dan fallback cache agar tidak melakukan spam. Jangan menghapus perlindungan ini atau melakukan refresh berulang. Pelanggaran dapat memperoleh tiga peringatan sebelum ban permanen.
+
+## Fitur utama
+
+- Beranda anime ongoing dan completed dengan feed responsif.
+- Tiga provider: **Otakudesu**, **Samehadaku**, dan **Donghua**.
+- Pencarian anime beserta riwayat pencarian lokal.
+- Detail anime, daftar episode, sinopsis, genre, status, dan rekomendasi.
+- Pemutaran video di dalam aplikasi melalui native player atau WebView, tergantung jenis URL server.
+- Pemilihan server streaming dan melanjutkan posisi terakhir pada stream native.
+- Koleksi, Tonton Nanti, Like, dan riwayat tontonan yang tersimpan secara lokal.
+- Status progress: Belum mulai, Menonton, atau Selesai ditonton.
+- Shelf **Lanjutkan Menonton** tanpa request API tambahan.
+- Backup dan restore Koleksi, Tonton Nanti, Like, pencarian, serta progress melalui JSON lokal.
+- Bagikan detail episode melalui clipboard.
+- Tautan unduhan dapat dibuka di browser atau disalin untuk ADM/downloader lain.
+- UI responsif untuk layar kecil dan proxy poster khusus Flutter Web untuk sumber yang terkena CORS.
+
+## Platform
+
+- Android adalah target utama dan mendukung pemutaran native/WebView di dalam aplikasi.
+- Flutter Web dapat dijalankan untuk pengembangan, tetapi pemutaran atau gambar dari server tertentu tetap dapat dibatasi oleh CORS dan kebijakan embed milik server sumber.
+- Folder platform Flutter lain tersedia dari scaffold proyek, tetapi belum menjadi target pengujian utama.
+
+## Teknologi
+
+- Flutter dan Dart
+- `http` untuk REST API
+- `video_player` dan `chewie` untuk stream native
+- `webview_flutter` untuk halaman/embed video
+- `shared_preferences` untuk data lokal
+- `cached_network_image` untuk cache poster
+
+## Persyaratan
+
+- Flutter yang membawa Dart **3.10.4 atau lebih baru** dalam rentang SDK proyek
+- Android SDK dan Java 17 untuk build Android
+- Chrome untuk menjalankan target Web
+
+Periksa instalasi:
+
+```powershell
+flutter doctor
+flutter --version
+```
+
+## Menjalankan proyek
+
+```powershell
+git clone https://github.com/IR2816/Anime-Viewer.git
+cd Anime-Viewer
+flutter pub get
+flutter run
+```
+
+Pilih perangkat secara eksplisit bila diperlukan:
+
+```powershell
+flutter devices
+flutter run -d chrome
+```
+
+## Build APK
+
+```powershell
+flutter clean
+flutter pub get
+flutter build apk --release
+```
+
+Hasil build berada di:
+
+```text
+build/app/outputs/flutter-apk/app-release.apk
+```
+
+Build tetap memakai debug signing jika `android/key.properties` tidak tersedia agar pengujian lokal dan CI tetap berjalan. Distribusi resmi wajib menggunakan keystore release milik sendiri.
+
+### Menyiapkan release signing
+
+Jalankan `keytool` secara interaktif agar password tidak masuk shell history:
+
+```powershell
+cd android
+keytool -genkeypair -v -keystore upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+Copy-Item key.properties.example key.properties
+```
+
+Isi password yang diminta ke `android/key.properties`. File `key.properties`, `*.jks`, dan `*.keystore` sudah di-ignore dan tidak boleh di-commit. Simpan salinan keystore serta password di tempat aman; kehilangan keystore dapat membuat pembaruan aplikasi tidak dapat ditandatangani dengan identitas yang sama.
+
+## Struktur proyek
+
+```text
+lib/
+├── main.dart                  # Inisialisasi aplikasi dan storage
+├── models/                    # Model anime, episode, stream, dan riwayat
+├── screens/                   # Beranda, eksplor, detail, player, dan library
+├── services/
+│   ├── anime_api_service.dart # Seluruh akses API, cache, dan rate limiter
+│   └── storage_service.dart   # Seluruh penyimpanan lokal
+├── theme/                     # Tema dark AnimeTube
+├── utils/                     # Helper URL/proxy gambar
+└── widgets/                   # Komponen UI reusable
+```
+
+Dokumentasi teknis lengkap tersedia di [`PROJECT_CONTEXT.md`](PROJECT_CONTEXT.md). Aturan untuk AI/agen pengembang ada di [`AGENTS.md`](AGENTS.md), sedangkan riwayat perubahan terdapat di [`UPDATE_2026-08-27.md`](UPDATE_2026-08-27.md) dan [`UPDATE_2026-08-25.md`](UPDATE_2026-08-25.md).
+
+## Arsitektur dan aturan penting
+
+- Widget dan screen tidak boleh memanggil REST API secara langsung; semua jaringan melalui `AnimeApiService`.
+- Widget dan screen tidak boleh memakai `SharedPreferences` secara langsung; semua data lokal melalui `StorageService`.
+- Identitas data selalu berupa kombinasi **provider + ID**. ID dari provider berbeda tidak boleh dianggap sebagai item yang sama.
+- Jangan mengubah base URL, endpoint, batas 45 request/60 detik, atau TTL cache lima menit tanpa verifikasi API.
+- Jangan melakukan prefetch semua link download. URL server di-resolve hanya ketika dipilih pengguna.
+- Respons `429` mengaktifkan cooldown sesuai `Retry-After`, sedangkan refresh manual URL yang sama dibatasi minimal lima detik.
+
+## Data yang disimpan lokal
+
+AnimeTube tidak memiliki akun atau sinkronisasi cloud. Berikut data yang disimpan pada perangkat:
+
+- provider terakhir yang dipilih;
+- Koleksi dan Tonton Nanti;
+- Like episode;
+- riwayat pencarian;
+- riwayat dan progress tontonan;
+- status bahwa peringatan rate limit sudah dibaca.
+
+Menghapus data aplikasi akan menghapus seluruh data lokal tersebut.
+
+Untuk memindahkan data, buka tab **Anda → Cadangkan & Pulihkan**. Salin JSON backup ke catatan pribadi, lalu salin kembali seluruh JSON tersebut dan pilih **Pulihkan dari clipboard** pada perangkat tujuan. Backup tidak berisi password, credential, atau cache API.
+
+## Pemeriksaan sebelum commit
+
+```powershell
+dart format lib test
+dart analyze
+flutter test
+flutter build apk --release
+```
+
+GitHub Actions menjalankan format check, analyze, test, dan debug APK build pada setiap push atau pull request ke `main`. APK debug tersedia sebagai artifact selama tujuh hari dan tidak dimasukkan ke source Git. Dependabot memeriksa dependency Pub setiap minggu dan GitHub Actions setiap bulan.
+
+## Troubleshooting
+
+### Versi Dart tidak cocok
+
+Gunakan Flutter yang menyediakan Dart sesuai constraint pada `pubspec.yaml`. Periksa dengan `flutter --version`, lalu jalankan kembali `flutter pub get`.
+
+### Poster gagal muncul di Chrome
+
+Sebagian host poster tidak mengirim header CORS. AnimeTube memakai proxy gambar hanya pada Web untuk host yang diketahui bermasalah. Android menggunakan URL gambar asli dan tidak tunduk pada CORS browser.
+
+### Video Web membuka atau gagal dimuat
+
+Server streaming dapat melarang iframe, CORS, atau embed lintas origin. Coba server lain. Kondisi ini berasal dari kebijakan server sumber dan tidak selalu dapat diperbaiki dari Flutter Web; Android adalah target yang disarankan.
+
+### Gradle/R8 atau cache Kotlin terkunci
+
+Tutup build lain yang masih berjalan, lalu jalankan:
+
+```powershell
+flutter clean
+flutter pub get
+flutter build apk --release
+```
+
+## API dan kontak penyedia
+
+API: `https://www.sankavollerei.web.id`
+
+Jika terkena ban atau membutuhkan whitelist, hubungi penyedia API:
+
+- Telegram: [@OnlySankaaa](https://t.me/OnlySankaaa)
+- Kontak: [sankavollerei.web.id/about](https://www.sankavollerei.web.id/about)
+
+Gunakan API dengan bijak. Hindari spam, automation agresif, dan refresh berulang yang dapat mengganggu pengguna lain.
+
+## Catatan legal
+
+AnimeTube hanya bertindak sebagai klien untuk data dan tautan yang diberikan pihak ketiga. Hak cipta konten, poster, dan media tetap dimiliki oleh pemiliknya masing-masing. Pengguna bertanggung jawab mematuhi hukum dan ketentuan layanan yang berlaku di wilayahnya.
