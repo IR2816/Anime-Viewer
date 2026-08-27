@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import '../models/anime_provider.dart';
 import '../theme/app_theme.dart';
 import '../services/storage_service.dart';
 import '../screens/search_screen.dart';
+import 'provider_picker_sheet.dart';
 
 class YtHeader extends StatelessWidget implements PreferredSizeWidget {
   final String currentProvider;
@@ -16,95 +18,14 @@ class YtHeader extends StatelessWidget implements PreferredSizeWidget {
   @override
   Size get preferredSize => const Size.fromHeight(56);
 
-  void _showProviderDialog(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: AppTheme.ytSurfaceElevated,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (ctx) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                  child: Text(
-                    'Pilih Sumber Anime (Provider)',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: AppTheme.ytTextPrimary,
-                    ),
-                  ),
-                ),
-                const Divider(),
-                _buildProviderTile(
-                  ctx,
-                  'otakudesu',
-                  'Otakudesu',
-                  'Lengkap dengan server sub-indo & rilis terbaru',
-                  Icons.play_circle_fill,
-                ),
-                _buildProviderTile(
-                  ctx,
-                  'samehadaku',
-                  'Samehadaku',
-                  'Update cepat, Top 10 mingguan, & Anime Movies',
-                  Icons.local_fire_department,
-                ),
-                _buildProviderTile(
-                  ctx,
-                  'donghua',
-                  'Donghua Hub',
-                  'Spesialis Anime China (3D Donghua)',
-                  Icons.auto_awesome,
-                ),
-              ],
-            ),
-          ),
-        );
-      },
+  Future<void> _showProviderDialog(BuildContext context) async {
+    final selected = await showProviderPicker(
+      context,
+      currentProvider: currentProvider,
     );
-  }
-
-  Widget _buildProviderTile(
-    BuildContext context,
-    String value,
-    String name,
-    String subtitle,
-    IconData icon,
-  ) {
-    final isSelected = currentProvider.toLowerCase() == value.toLowerCase();
-    return ListTile(
-      leading: Icon(
-        icon,
-        color: isSelected ? AppTheme.ytRed : AppTheme.ytTextSecondary,
-      ),
-      title: Text(
-        name,
-        style: TextStyle(
-          color: isSelected ? AppTheme.ytRed : AppTheme.ytTextPrimary,
-          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-        ),
-      ),
-      subtitle: Text(
-        subtitle,
-        style: const TextStyle(fontSize: 12, color: AppTheme.ytTextTertiary),
-      ),
-      trailing: isSelected
-          ? const Icon(Icons.check_circle, color: AppTheme.ytRed)
-          : null,
-      onTap: () {
-        Navigator.pop(context);
-        onProviderChanged(value);
-        StorageService().setSelectedProvider(value);
-      },
-    );
+    if (selected == null || selected == currentProvider) return;
+    onProviderChanged(selected);
+    await StorageService().setSelectedProvider(selected);
   }
 
   void _showNotificationsDialog(BuildContext context) {
@@ -224,6 +145,7 @@ class YtHeader extends StatelessWidget implements PreferredSizeWidget {
   @override
   Widget build(BuildContext context) {
     final isCompact = MediaQuery.sizeOf(context).width < 420;
+    final provider = AnimeProviders.byId(currentProvider);
 
     return AppBar(
       backgroundColor: AppTheme.ytBackground,
@@ -261,10 +183,7 @@ class YtHeader extends StatelessWidget implements PreferredSizeWidget {
                 border: Border.all(color: AppTheme.ytBorder, width: 0.5),
               ),
               child: Text(
-                currentProvider.toUpperCase().substring(
-                  0,
-                  currentProvider.length > 4 ? 4 : currentProvider.length,
-                ),
+                provider.shortName,
                 style: const TextStyle(
                   fontSize: 9,
                   fontWeight: FontWeight.bold,
@@ -308,8 +227,7 @@ class YtHeader extends StatelessWidget implements PreferredSizeWidget {
                   ),
                   const SizedBox(width: 4),
                   Text(
-                    currentProvider[0].toUpperCase() +
-                        currentProvider.substring(1),
+                    provider.name,
                     style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,

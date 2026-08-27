@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../models/anime_model.dart';
+import '../models/anime_provider.dart';
 import '../theme/app_theme.dart';
 import '../services/storage_service.dart';
 import '../services/anime_api_service.dart';
 import 'watch_screen.dart';
 import 'anime_detail_screen.dart';
 import '../utils/image_helper.dart';
+import '../widgets/provider_picker_sheet.dart';
 
 class LibraryScreen extends StatefulWidget {
   final String currentProvider;
@@ -668,33 +670,29 @@ class _LibraryScreenState extends State<LibraryScreen> {
         ListTile(
           leading: const Icon(Icons.dns_outlined, color: AppTheme.ytRed),
           title: const Text(
-            'Ganti Provider API',
+            'Ganti Sumber Anime',
             style: TextStyle(color: AppTheme.ytTextPrimary),
           ),
           subtitle: Text(
-            'Sedang aktif: ${widget.currentProvider.toUpperCase()}',
+            'Sedang aktif: ${AnimeProviders.byId(widget.currentProvider).name}',
             style: const TextStyle(
               fontSize: 12,
               color: AppTheme.ytTextSecondary,
             ),
           ),
-          trailing: DropdownButton<String>(
-            value: widget.currentProvider,
-            dropdownColor: AppTheme.ytSurfaceElevated,
-            underline: const SizedBox.shrink(),
-            style: const TextStyle(color: AppTheme.ytTextPrimary, fontSize: 13),
-            items: const [
-              DropdownMenuItem(value: 'otakudesu', child: Text('Otakudesu')),
-              DropdownMenuItem(value: 'samehadaku', child: Text('Samehadaku')),
-              DropdownMenuItem(value: 'donghua', child: Text('Donghua Hub')),
-            ],
-            onChanged: (val) {
-              if (val != null) {
-                widget.onProviderChanged(val);
-                _storage.setSelectedProvider(val);
-              }
-            },
+          trailing: const Icon(
+            Icons.chevron_right,
+            color: AppTheme.ytTextSecondary,
           ),
+          onTap: () async {
+            final selected = await showProviderPicker(
+              context,
+              currentProvider: widget.currentProvider,
+            );
+            if (selected == null || selected == widget.currentProvider) return;
+            widget.onProviderChanged(selected);
+            await _storage.setSelectedProvider(selected);
+          },
         ),
 
         Container(
@@ -825,7 +823,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'AnimeTube App v1.1.0',
+                'AnimeTube App v1.2.0',
                 style: TextStyle(fontSize: 12, color: AppTheme.ytTextTertiary),
               ),
               SizedBox(height: 2),

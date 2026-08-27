@@ -8,7 +8,8 @@ AnimeTube adalah aplikasi Flutter dengan tampilan dark bergaya YouTube untuk men
 ## Fitur utama
 
 - Beranda anime ongoing dan completed dengan feed responsif.
-- Tiga provider: **Otakudesu**, **Samehadaku**, dan **Donghua**.
+- Sebelas sumber streaming yang dapat dipilih: **Otakudesu, Samehadaku, Donghua, Animasu, Anoboy, Oploverz, Anime Indo, Animekuindo, Donghub, Animekompi**, dan **Winbu**.
+- Pemilih sumber berbentuk bottom sheet yang dapat dicari, dikelompokkan berdasarkan jenis konten, menampilkan kemampuan tiap sumber, dan tetap nyaman di layar kecil.
 - Pencarian anime beserta riwayat pencarian lokal.
 - Detail anime, daftar episode, sinopsis, genre, status, dan rekomendasi.
 - Pemutaran video di dalam aplikasi melalui native player atau WebView, tergantung jenis URL server.
@@ -115,6 +116,7 @@ Dokumentasi teknis lengkap tersedia di [`PROJECT_CONTEXT.md`](PROJECT_CONTEXT.md
 - Widget dan screen tidak boleh memanggil REST API secara langsung; semua jaringan melalui `AnimeApiService`.
 - Widget dan screen tidak boleh memakai `SharedPreferences` secara langsung; semua data lokal melalui `StorageService`.
 - Identitas data selalu berupa kombinasi **provider + ID**. ID dari provider berbeda tidak boleh dianggap sebagai item yang sama.
+- Aplikasi hanya mengaktifkan sumber yang memiliki rantai Home/Search/Detail/Episode yang dapat dinormalisasi. Sumber download-only, endpoint error, dan konten 18+ tidak dicampur ke feed utama; lihat [`API_ENDPOINT_COVERAGE.md`](API_ENDPOINT_COVERAGE.md).
 - Jangan mengubah base URL, endpoint, batas 45 request/60 detik, atau TTL cache lima menit tanpa verifikasi API.
 - Jangan melakukan prefetch semua link download. URL server di-resolve hanya ketika dipilih pengguna.
 - Respons `429` mengaktifkan cooldown sesuai `Retry-After`, sedangkan refresh manual URL yang sama dibatasi minimal lima detik.

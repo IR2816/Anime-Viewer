@@ -37,7 +37,7 @@ void main() {
         ),
       );
       await storage.addSearchQuery('Anime Uji');
-      await storage.setSelectedProvider('samehadaku');
+      await storage.setSelectedProvider('animekompi');
 
       final backup = await storage.exportBackup();
 
@@ -56,7 +56,7 @@ void main() {
       expect(storage.getWatchLater().single.provider, 'samehadaku');
       expect(storage.getHistory().single.progress, 0.5);
       expect(storage.isLiked('episode-uji', provider: 'samehadaku'), isTrue);
-      expect(storage.getSelectedProvider(), 'samehadaku');
+      expect(storage.getSelectedProvider(), 'animekompi');
       expect(storage.getSearchHistory(), ['Anime Uji']);
     },
   );

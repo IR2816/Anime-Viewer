@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -7,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:anime_viewer/main.dart';
 import 'package:anime_viewer/services/anime_api_service.dart';
 import 'package:anime_viewer/services/storage_service.dart';
+import 'package:anime_viewer/widgets/yt_header.dart';
 
 void main() {
   testWidgets('App smoke test', (WidgetTester tester) async {
@@ -28,5 +30,36 @@ void main() {
 
     await tester.pumpWidget(const AnimeTubeApp());
     expect(find.text('AnimeTube'), findsWidgets);
+  });
+
+  testWidgets('picker sumber dapat dicari pada layar kecil', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: Scaffold(
+          appBar: YtHeader(
+            currentProvider: 'otakudesu',
+            onProviderChanged: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byTooltip('Ganti provider'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pilih Sumber Anime'), findsOneWidget);
+    expect(find.text('Otakudesu'), findsWidgets);
+
+    await tester.enterText(find.byType(TextField).last, 'Animekompi');
+    await tester.pump();
+    expect(find.widgetWithText(ListTile, 'Animekompi'), findsOneWidget);
+    expect(find.text('BELUM KOMPATIBEL'), findsNothing);
   });
 }

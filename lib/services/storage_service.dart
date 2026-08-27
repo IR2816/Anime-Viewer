@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/anime_model.dart';
+import '../models/anime_provider.dart';
 
 class BackupImportResult {
   final int subscriptions;
@@ -253,12 +254,16 @@ class StorageService extends ChangeNotifier {
   // ==========================================
 
   String getSelectedProvider() {
-    if (!_isInitialized) return 'otakudesu';
-    return _prefs.getString(_keyProvider) ?? 'otakudesu';
+    if (!_isInitialized) return AnimeProviders.fallbackId;
+    final stored = _prefs.getString(_keyProvider);
+    return stored != null && AnimeProviders.isSelectable(stored)
+        ? stored
+        : AnimeProviders.fallbackId;
   }
 
   Future<void> setSelectedProvider(String provider) async {
     if (!_isInitialized) await init();
+    if (!AnimeProviders.isSelectable(provider)) return;
     await _prefs.setString(_keyProvider, provider);
     notifyListeners();
   }
@@ -417,9 +422,9 @@ class StorageService extends ChangeNotifier {
         : <String>[];
     final provider = data['selectedProvider']?.toString();
     final validProvider =
-        const {'otakudesu', 'samehadaku', 'donghua'}.contains(provider)
-        ? provider!
-        : 'otakudesu';
+        provider != null && AnimeProviders.isSelectable(provider)
+        ? provider
+        : AnimeProviders.fallbackId;
 
     await Future.wait([
       _prefs.setStringList(

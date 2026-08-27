@@ -58,13 +58,16 @@ class AnimeItem {
       episodes:
           json['episodes']?.toString() ??
           json['eps']?.toString() ??
+          json['episode']?.toString() ??
           json['totalEpisodes']?.toString(),
       releaseDay: json['releaseDay']?.toString() ?? json['day']?.toString(),
       latestReleaseDate:
           json['latestReleaseDate']?.toString() ??
           json['lastReleaseDate']?.toString() ??
           json['releaseDate']?.toString() ??
-          json['date']?.toString(),
+          json['date']?.toString() ??
+          json['release_time']?.toString() ??
+          json['time']?.toString(),
       score: json['score']?.toString() ?? json['rating']?.toString(),
       type: json['type']?.toString(),
       status: json['status']?.toString(),
@@ -237,8 +240,9 @@ class EpisodeItem {
     String provider = 'otakudesu',
   }) {
     int? parsedEps;
-    if (json['eps'] != null) {
-      parsedEps = int.tryParse(json['eps'].toString());
+    final rawEpisodeNumber = json['eps'] ?? json['episode'] ?? json['num'];
+    if (rawEpisodeNumber != null) {
+      parsedEps = int.tryParse(rawEpisodeNumber.toString());
     }
 
     String id =
@@ -253,11 +257,14 @@ class EpisodeItem {
     }
 
     return EpisodeItem(
-      title: json['title']?.toString() ?? 'Episode',
+      title: json['title']?.toString() ?? json['name']?.toString() ?? 'Episode',
       eps: parsedEps,
       date: json['date']?.toString() ?? json['releaseDate']?.toString(),
       episodeId: id,
-      href: json['href']?.toString(),
+      href:
+          json['href']?.toString() ??
+          json['url']?.toString() ??
+          json['link']?.toString(),
       animeId: animeId,
       provider: provider,
     );

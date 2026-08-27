@@ -1,3 +1,4 @@
+import 'package:anime_viewer/models/anime_provider.dart';
 import 'package:anime_viewer/services/anime_api_service.dart';
 import 'package:anime_viewer/services/storage_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -91,6 +92,138 @@ void main() {
 
       expect(result.single.title, 'Comedy');
       expect(result.single.genreId, 'comedy');
+    });
+  });
+
+  group('Provider multi-domain', () {
+    test(
+      'katalog hanya mengaktifkan sumber dengan rantai streaming lengkap',
+      () {
+        expect(AnimeProviders.selectable, hasLength(11));
+        expect(AnimeProviders.isSelectable('animekompi'), isTrue);
+        expect(AnimeProviders.isSelectable('kusonime'), isFalse);
+        expect(AnimeProviders.isSelectable('kura'), isFalse);
+        expect(
+          AnimeProviders.byId('animekompi').searchPath('one piece'),
+          '/anime/animekompi/search?q=one%20piece&page=1',
+        );
+      },
+    );
+
+    test('home generik mengelompokkan latest, movie, dan popular', () {
+      final result = service.parseProviderHomeResponse({
+        'data': {
+          'latest': [
+            {
+              'title': 'Anime Baru',
+              'slug': 'anime-baru',
+              'poster': 'poster.jpg',
+            },
+          ],
+          'movies': [
+            {'title': 'Film Anime', 'slug': 'film-anime', 'poster': 'film.jpg'},
+          ],
+          'popular': [
+            {
+              'title': 'Anime Populer',
+              'slug': 'anime-populer',
+              'poster': 'popular.jpg',
+            },
+          ],
+        },
+      }, provider: 'animekuindo');
+
+      expect(result['primary']!.single.animeId, 'anime-baru');
+      expect(result['secondary']!.single.animeId, 'film-anime');
+      expect(result['featured']!.single.animeId, 'anime-populer');
+      expect(result['primary']!.single.provider, 'animekuindo');
+    });
+
+    test('feed Anime Indo mengubah slug episode menjadi slug seri', () {
+      final result = service.parseProviderHomeResponse({
+        'data': [
+          {
+            'title': 'Dogulwang',
+            'slug': 'dogulwang-episode-8',
+            'poster': 'poster.jpg',
+            'episode': '8',
+          },
+        ],
+      }, provider: 'stream');
+
+      expect(result['primary']!.single.animeId, 'dogulwang');
+      expect(result['primary']!.single.episodes, '8');
+    });
+
+    test('detail generik menormalkan alias Animekompi', () {
+      final detail = service.parseGenericDetailResponse(
+        {
+          'data': {
+            'title': 'Anime Kompi',
+            'image': 'poster.jpg',
+            'rating': '8.5',
+            'genres': [
+              {'name': 'Action', 'slug': 'action'},
+            ],
+            'episodes': [
+              {
+                'num': 2,
+                'title': 'Episode 2',
+                'slug': 'anime-kompi-episode-2',
+                'url': '/episode/anime-kompi-episode-2',
+              },
+            ],
+          },
+        },
+        animeId: 'anime-kompi',
+        provider: 'animekompi',
+      );
+
+      expect(detail.poster, 'poster.jpg');
+      expect(detail.score, '8.5');
+      expect(detail.genres, ['Action']);
+      expect(detail.episodeList.single.eps, 2);
+      expect(detail.episodeList.single.provider, 'animekompi');
+    });
+
+    test('episode generik mengubah descriptor Winbu menjadi server ID', () {
+      final episode = service.parseGenericEpisodeResponse(
+        {
+          'data': {
+            'title': 'Episode 8',
+            'streams': [
+              {
+                'resolution': '360p',
+                'server': 'Blogspot',
+                'data': {'post': '65512', 'nume': '1', 'type': 'schtml'},
+              },
+            ],
+            'all_episodes': [
+              {'title': 'Episode 8', 'id': 'episode-8', 'url': '/episode-8'},
+            ],
+          },
+        },
+        episodeId: 'episode-8',
+        provider: 'winbu',
+      );
+
+      final server = episode.qualities.single.serverList.single;
+      expect(server.title, 'Blogspot');
+      expect(server.serverId, contains('65512'));
+      expect(episode.episodeList.single.provider, 'winbu');
+    });
+
+    test('jadwal generik membaca map nama hari', () {
+      final schedules = service.parseProviderScheduleResponse({
+        'data': {
+          'Senin': [
+            {'title': 'Anime Senin', 'slug': 'anime-senin'},
+          ],
+        },
+      }, provider: 'animasu');
+
+      expect(schedules.single.day, 'Senin');
+      expect(schedules.single.animeList.single.provider, 'animasu');
     });
   });
 

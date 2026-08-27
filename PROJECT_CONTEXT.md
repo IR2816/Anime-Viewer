@@ -15,6 +15,7 @@ SDK Dart minimum yang dipakai adalah `^3.10.4`, selaras dengan Flutter SDK lokal
 | `lib/main.dart` | Inisialisasi `StorageService`, system UI, dan root `MaterialApp`. |
 | `lib/theme/app_theme.dart` | Token warna dan theme dark. |
 | `lib/models/anime_model.dart` | Model anime, detail, episode, stream, genre, dan riwayat. |
+| `lib/models/anime_provider.dart` | Katalog sumber, template endpoint, capability, status selectable, dan fallback provider. |
 | `lib/services/anime_api_service.dart` | Satu-satunya gateway API, cache, dan rate limit. |
 | `lib/services/storage_service.dart` | Satu-satunya gateway `SharedPreferences`. |
 | `lib/screens/` | Layar dan orkestrasi UI. |
@@ -31,13 +32,21 @@ Detail episode memakai badge provider/kualitas/server, judul dengan hierarki kua
 
 ## Provider dan kontrak data
 
-Provider valid: `otakudesu`, `samehadaku`, `donghua`. Provider aktif tersimpan pada `yt_selected_provider`. Semua `AnimeItem`, `AnimeDetail`, `EpisodeItem`, `EpisodeStreamData`, dan `WatchHistoryItem` membawa field `provider`; field itu wajib diteruskan antar-screen dan saat disimpan. `animeId` maupun `episodeId` hanya unik dalam provider-nya.
+Provider selectable: `otakudesu`, `samehadaku`, `donghua`, `animasu`, `anoboy`, `oploverz`, `stream`, `animekuindo`, `donghub`, `animekompi`, dan `winbu`. Sumber tersimpan pada `yt_selected_provider` dan selalu divalidasi melalui `AnimeProviders`; nilai lama/tidak dikenal kembali ke `otakudesu`. Semua `AnimeItem`, `AnimeDetail`, `EpisodeItem`, `EpisodeStreamData`, dan `WatchHistoryItem` membawa field `provider`; field itu wajib diteruskan antar-screen dan saat disimpan. `animeId` maupun `episodeId` hanya unik dalam provider-nya.
 
 | Provider | Home | Detail | Episode |
 | --- | --- | --- | --- |
 | Otakudesu | `/anime/home` | `/anime/anime/{slug}` | `/anime/episode/{slug}` |
 | Samehadaku | `/anime/samehadaku/home` | `/anime/samehadaku/anime/{id}` | `/anime/samehadaku/episode/{id}` |
 | Donghua | `/anime/donghua/home/{page}` | `/anime/donghua/detail/{slug}` | `/anime/donghua/episode/{slug}` |
+| Animasu | `/anime/animasu/home` | `/anime/animasu/detail/{slug}` | `/anime/animasu/episode/{slug}` |
+| Anoboy | `/anime/anoboy/home` | `/anime/anoboy/anime/{slug}` | `/anime/anoboy/episode/{slug}` |
+| Oploverz | `/anime/oploverz/home` | `/anime/oploverz/anime/{slug}` | `/anime/oploverz/episode/{slug}` |
+| Anime Indo | `/anime/stream/latest/{page}` | `/anime/stream/anime/{slug}` | `/anime/stream/episode/{slug}` |
+| Animekuindo | `/anime/animekuindo/home` | `/anime/animekuindo/detail/{slug}` | `/anime/animekuindo/episode/{slug}` |
+| Donghub | `/anime/donghub/home` | `/anime/donghub/detail/{slug}` | `/anime/donghub/episode/{slug}` |
+| Animekompi | `/anime/animekompi/home` | `/anime/animekompi/detail/{slug}` | `/anime/animekompi/episode/{slug}` |
+| Winbu | `/anime/winbu/home` | `/anime/winbu/anime/{id}` | `/anime/winbu/episode/{id}` |
 
 Base URL saat ini adalah `https://www.sankavollerei.web.id`. Perubahan endpoint atau parser harus divalidasi terhadap respons API nyata.
 
@@ -47,9 +56,9 @@ Base URL saat ini adalah `https://www.sankavollerei.web.id`. Perubahan endpoint 
 
 Endpoint `/anime/schedule` saat ini mengirim `data` langsung sebagai list dengan key `anime_list`; parser tetap menerima format lama `data.scheduleList` dan `animeList`. Parser jadwal/genre wajib memvalidasi tipe envelope sebelum indexing agar perubahan API menghasilkan pesan ramah, bukan raw type exception. Error jadwal dan genre ditampilkan per-tab sehingga satu endpoint tidak mematikan endpoint lain.
 
-Explore melakukan lazy-load saat tab pertama kali dibuka. Endpoint jadwal dan genre saat ini hanya milik Otakudesu; saat Samehadaku atau Donghua aktif, tampilkan state informatif dan jangan diam-diam mengambil katalog Otakudesu. Filter genre di Beranda juga hanya ditampilkan untuk Otakudesu.
+Explore melakukan lazy-load saat tab pertama kali dibuka dan hanya memanggil jadwal/genre bila capability tersebut tersedia pada `AnimeProviderConfig`. Tab yang tidak didukung menampilkan state informatif tanpa fallback ke domain lain. Parser generik menormalisasi envelope list/map dan tetap mempertahankan provider pada setiap item.
 
-Pencarian hanya mengirim request setelah pengguna menekan tombol cari/submit dan membutuhkan minimal dua karakter; perubahan teks hanya memfilter saran lokal dari riwayat serta daftar saran bawaan. Layar pencarian menyediakan pemilih provider, mencegah respons query lama menimpa query/provider terbaru, menghindari request ulang untuk hasil identik yang masih tampil, dan mendukung penghapusan riwayat per item. Jangan menambahkan pencarian API per-keystroke atau pencarian serentak ke seluruh provider karena boros rate limit.
+Pencarian hanya mengirim request setelah pengguna menekan tombol cari/submit dan membutuhkan minimal dua karakter; perubahan teks hanya memfilter saran lokal dari riwayat serta daftar saran bawaan. Layar pencarian membuka picker sumber yang sama dengan Header/Profile, mencegah respons query lama menimpa query/provider terbaru, menghindari request ulang untuk hasil identik yang masih tampil, dan mendukung penghapusan riwayat per item. Jangan menambahkan pencarian API per-keystroke atau pencarian serentak ke seluruh provider karena boros rate limit.
 
 `StorageService` adalah singleton `ChangeNotifier`. Key yang dipakai: `yt_subscriptions`, `yt_watch_history` (maksimal 50), `yt_watch_later`, `yt_liked_items`, `yt_selected_provider`, `yt_search_history` (maksimal 20), timestamp limiter API, dan status pengakuan peringatan rate limit. Identitas koleksi, Watch Later, riwayat, serta like harus merupakan kombinasi provider + ID. Like baru memakai format `provider::episodeId`; like lama tanpa prefix tetap dibaca sebagai Otakudesu agar preferensi lama aman.
 
@@ -64,6 +73,7 @@ Pada penggunaan pertama, `MainNavigationScreen` menampilkan dialog wajib tentang
 - Nama launcher Android adalah AnimeTube. Release signing membaca `android/key.properties` bila tersedia; file credential dan keystore wajib tetap di-ignore. Tanpa file tersebut build memakai debug signing hanya untuk pengujian/CI.
 - Setelah operasi async, periksa `mounted` sebelum `setState` atau memakai `context`.
 - Layar berbasis API harus memiliki loading, error, empty state, dan retry yang sesuai. Gunakan `Wrap`, `Expanded`, atau scroll ketika dialog/toolbar berisi beberapa aksi agar layar kecil tidak overflow. `YtHeader` beralih ke kontrol provider ringkas dan menyembunyikan Cast pada lebar kurang dari 420 px.
+- Picker sumber berada di `provider_picker_sheet.dart`: searchable, grouped, menunjukkan capability, menonaktifkan sumber yang tidak kompatibel, dan tidak boleh menjalankan request hanya untuk menampilkan daftar.
 - Beberapa tombol sekarang hanya `SnackBar`; jangan mempromosikannya sebagai fitur yang sudah benar-benar berjalan.
 - CI menjalankan format check, analyze, test, dan debug APK build. Pertahankan test fixture parser API dan round-trip backup bila mengubah kontraknya.
 

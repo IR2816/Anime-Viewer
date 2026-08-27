@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../models/anime_model.dart';
+import '../models/anime_provider.dart';
 import '../services/anime_api_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/anime_video_card.dart';
+import '../widgets/provider_picker_sheet.dart';
 import '../widgets/shimmer_loading.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -17,12 +19,6 @@ class SearchScreen extends StatefulWidget {
 }
 
 class _SearchScreenState extends State<SearchScreen> {
-  static const _providerLabels = <String, String>{
-    'otakudesu': 'Otakudesu',
-    'samehadaku': 'Samehadaku',
-    'donghua': 'Donghua',
-  };
-
   static const _popularKeywords = <String>[
     'One Piece',
     'Solo Leveling',
@@ -52,9 +48,9 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void initState() {
     super.initState();
-    _provider = _providerLabels.containsKey(widget.initialProvider)
+    _provider = AnimeProviders.isSelectable(widget.initialProvider)
         ? widget.initialProvider
-        : 'otakudesu';
+        : AnimeProviders.fallbackId;
   }
 
   @override
@@ -181,6 +177,14 @@ class _SearchScreenState extends State<SearchScreen> {
     }
   }
 
+  Future<void> _openProviderPicker() async {
+    final selected = await showProviderPicker(
+      context,
+      currentProvider: _provider,
+    );
+    if (selected != null) await _changeProvider(selected);
+  }
+
   List<String> _localSuggestions(List<String> history) {
     final clean = _draftQuery.trim().toLowerCase();
     if (clean.isEmpty) return [];
@@ -250,7 +254,7 @@ class _SearchScreenState extends State<SearchScreen> {
             textInputAction: TextInputAction.search,
             style: const TextStyle(color: AppTheme.ytTextPrimary, fontSize: 14),
             decoration: InputDecoration(
-              hintText: 'Cari di ${_providerLabels[_provider]}...',
+              hintText: 'Cari di ${AnimeProviders.byId(_provider).name}...',
               hintStyle: const TextStyle(
                 color: AppTheme.ytTextTertiary,
                 fontSize: 13,
@@ -294,9 +298,8 @@ class _SearchScreenState extends State<SearchScreen> {
         children: [
           _ProviderSelector(
             selectedProvider: _provider,
-            labels: _providerLabels,
             enabled: !_isLoading,
-            onSelected: _changeProvider,
+            onTap: _openProviderPicker,
           ),
           Expanded(child: _buildContent(history)),
         ],
@@ -333,7 +336,7 @@ class _SearchScreenState extends State<SearchScreen> {
           icon: Icons.movie_filter_outlined,
           title: 'Tidak ada hasil',
           message:
-              'Anime "${_controller.text}" tidak ditemukan di ${_providerLabels[_provider]}. Coba ejaan lain atau pilih sumber berbeda.',
+              'Anime "${_controller.text}" tidak ditemukan di ${AnimeProviders.byId(_provider).name}. Coba ejaan lain atau pilih sumber berbeda.',
         );
       }
       return ListView.builder(
@@ -345,7 +348,7 @@ class _SearchScreenState extends State<SearchScreen> {
             return Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
               child: Text(
-                '${_results.length} hasil untuk "${_lastSuccessfulQuery ?? _controller.text}" • ${_providerLabels[_provider]}',
+                '${_results.length} hasil untuk "${_lastSuccessfulQuery ?? _controller.text}" • ${AnimeProviders.byId(_provider).name}',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
@@ -502,55 +505,77 @@ class _SearchScreenState extends State<SearchScreen> {
 
 class _ProviderSelector extends StatelessWidget {
   final String selectedProvider;
-  final Map<String, String> labels;
   final bool enabled;
-  final ValueChanged<String> onSelected;
+  final VoidCallback onTap;
 
   const _ProviderSelector({
     required this.selectedProvider,
-    required this.labels,
     required this.enabled,
-    required this.onSelected,
+    required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
+    final provider = AnimeProviders.byId(selectedProvider);
     return Material(
       color: AppTheme.ytSurface,
-      child: SizedBox(
-        height: 52,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          children: labels.entries
-              .map(
-                (entry) => Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(entry.value),
-                    selected: entry.key == selectedProvider,
-                    showCheckmark: false,
-                    labelStyle: TextStyle(
-                      color: entry.key == selectedProvider
-                          ? Colors.white
-                          : AppTheme.ytTextSecondary,
-                      fontSize: 12,
-                      fontWeight: entry.key == selectedProvider
-                          ? FontWeight.w600
-                          : FontWeight.normal,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: enabled ? onTap : null,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: AppTheme.ytSurfaceElevated,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppTheme.ytBorder, width: 0.5),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.ytRed,
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                  child: Text(
+                    provider.shortName,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
                     ),
-                    selectedColor: AppTheme.ytRed,
-                    backgroundColor: AppTheme.ytSurfaceElevated,
-                    side: BorderSide(
-                      color: entry.key == selectedProvider
-                          ? AppTheme.ytRed
-                          : AppTheme.ytBorder,
-                    ),
-                    onSelected: enabled ? (_) => onSelected(entry.key) : null,
                   ),
                 ),
-              )
-              .toList(),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Mencari dari ${provider.name}',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppTheme.ytTextPrimary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const Text(
+                  'Ganti',
+                  style: TextStyle(
+                    color: AppTheme.ytRed,
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(width: 3),
+                const Icon(Icons.expand_more, color: AppTheme.ytRed, size: 18),
+              ],
+            ),
+          ),
         ),
       ),
     );

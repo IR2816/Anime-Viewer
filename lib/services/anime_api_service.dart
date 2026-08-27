@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import '../models/anime_model.dart';
+import '../models/anime_provider.dart';
 import 'storage_service.dart';
 
 class AnimeApiException implements Exception {
@@ -163,7 +164,14 @@ class AnimeApiService extends ChangeNotifier {
       case 'donghua':
         return getDonghuaDetail(animeId, forceRefresh: forceRefresh);
       default:
-        return getAnimeDetail(
+        if (provider == 'otakudesu') {
+          return getAnimeDetail(
+            animeId,
+            provider: provider,
+            forceRefresh: forceRefresh,
+          );
+        }
+        return _getGenericProviderDetail(
           animeId,
           provider: provider,
           forceRefresh: forceRefresh,
@@ -182,13 +190,469 @@ class AnimeApiService extends ChangeNotifier {
       case 'donghua':
         return getDonghuaEpisode(episodeId, forceRefresh: forceRefresh);
       default:
-        return getEpisodeStream(
+        if (provider == 'otakudesu') {
+          return getEpisodeStream(
+            episodeId,
+            provider: provider,
+            forceRefresh: forceRefresh,
+          );
+        }
+        return _getGenericProviderEpisode(
           episodeId,
           provider: provider,
           forceRefresh: forceRefresh,
         );
     }
   }
+
+  Future<Map<String, List<AnimeItem>>> getHomeForProvider(
+    String provider, {
+    bool forceRefresh = false,
+  }) async {
+    if (provider == 'otakudesu') {
+      final result = await getOtakudesuHome(forceRefresh: forceRefresh);
+      final primary = (result['ongoing'] as List<AnimeItem>?) ?? [];
+      final secondary = (result['completed'] as List<AnimeItem>?) ?? [];
+      return {
+        'primary': primary,
+        'secondary': secondary,
+        'featured': primary.take(5).toList(),
+      };
+    }
+    if (provider == 'samehadaku') {
+      final result = await getSamehadakuHome(forceRefresh: forceRefresh);
+      return {
+        'primary': (result['recent'] as List<AnimeItem>?) ?? [],
+        'secondary': (result['movie'] as List<AnimeItem>?) ?? [],
+        'featured': (result['top10'] as List<AnimeItem>?) ?? [],
+      };
+    }
+    if (provider == 'donghua') {
+      final result = await getDonghuaHome(forceRefresh: forceRefresh);
+      return {
+        'primary': result,
+        'secondary': const [],
+        'featured': result.take(5).toList(),
+      };
+    }
+
+    final config = _selectableProvider(provider);
+    final path = config.homePath();
+    if (path == null) {
+      throw AnimeApiException('${config.name} tidak menyediakan halaman home.');
+    }
+    final json = await _fetchJson(path, forceRefresh: forceRefresh);
+    return parseProviderHomeResponse(json, provider: provider);
+  }
+
+  AnimeProviderConfig _selectableProvider(String provider) {
+    final config = AnimeProviders.byId(provider);
+    if (!config.selectable) {
+      throw AnimeApiException(
+        config.unavailableReason ?? '${config.name} belum dapat digunakan.',
+      );
+    }
+    return config;
+  }
+
+  @visibleForTesting
+  Map<String, List<AnimeItem>> parseProviderHomeResponse(
+    dynamic json, {
+    required String provider,
+  }) {
+    final sections = <String, List<AnimeItem>>{
+      'primary': [],
+      'secondary': [],
+      'featured': [],
+    };
+    final seen = <String>{};
+
+    void visit(dynamic value, String label, int depth) {
+      if (depth > 4) return;
+      if (value is List) {
+        final parsed = <AnimeItem>[];
+        for (final rawItem in value) {
+          final itemMap = _asStringMap(rawItem);
+          if (itemMap == null ||
+              !_looksLikeAnime(itemMap) ||
+              !_supportsProviderItem(provider, itemMap)) {
+            continue;
+          }
+          final item = AnimeItem.fromJson(
+            _normalizeProviderAnimeMap(provider, itemMap),
+            provider: provider,
+          );
+          if (item.animeId.isEmpty) continue;
+          final key = '${item.provider}::${item.animeId}';
+          if (seen.add(key)) parsed.add(item);
+        }
+        if (parsed.isNotEmpty) {
+          sections[_homeSectionFor(label)]!.addAll(parsed);
+        }
+        return;
+      }
+      final map = _asStringMap(value);
+      if (map == null) return;
+      for (final entry in map.entries) {
+        visit(entry.value, entry.key.toLowerCase(), depth + 1);
+      }
+    }
+
+    visit(json, 'primary', 0);
+    final all = [
+      ...sections['primary']!,
+      ...sections['secondary']!,
+      ...sections['featured']!,
+    ];
+    if (all.isEmpty) {
+      throw const AnimeApiException(
+        'Format halaman sumber ini belum dikenali.',
+      );
+    }
+    if (sections['primary']!.isEmpty) {
+      sections['primary'] = all;
+    }
+    if (sections['featured']!.isEmpty) {
+      sections['featured'] = sections['primary']!.take(5).toList();
+    }
+    return sections;
+  }
+
+  @visibleForTesting
+  List<AnimeItem> parseProviderAnimeList(
+    dynamic json, {
+    required String provider,
+  }) {
+    final result = <AnimeItem>[];
+    final seen = <String>{};
+
+    void visit(dynamic value, int depth) {
+      if (depth > 4) return;
+      if (value is List) {
+        for (final rawItem in value) {
+          final itemMap = _asStringMap(rawItem);
+          if (itemMap == null ||
+              !_looksLikeAnime(itemMap) ||
+              !_supportsProviderItem(provider, itemMap)) {
+            continue;
+          }
+          final item = AnimeItem.fromJson(
+            _normalizeProviderAnimeMap(provider, itemMap),
+            provider: provider,
+          );
+          if (item.animeId.isEmpty) continue;
+          if (seen.add('${item.provider}::${item.animeId}')) result.add(item);
+        }
+        return;
+      }
+      final map = _asStringMap(value);
+      if (map == null) return;
+      for (final nested in map.values) {
+        visit(nested, depth + 1);
+      }
+    }
+
+    visit(json, 0);
+    return result;
+  }
+
+  Future<AnimeDetail> _getGenericProviderDetail(
+    String animeId, {
+    required String provider,
+    bool forceRefresh = false,
+  }) async {
+    final config = _selectableProvider(provider);
+    final path = config.detailPath(animeId);
+    if (path == null) {
+      throw AnimeApiException('${config.name} tidak menyediakan detail anime.');
+    }
+    final json = await _fetchJson(path, forceRefresh: forceRefresh);
+    return parseGenericDetailResponse(
+      json,
+      animeId: animeId,
+      provider: provider,
+    );
+  }
+
+  @visibleForTesting
+  AnimeDetail parseGenericDetailResponse(
+    dynamic json, {
+    required String animeId,
+    required String provider,
+  }) {
+    final root = _asStringMap(json);
+    if (root == null) {
+      throw const AnimeApiException('Format detail anime tidak dikenali.');
+    }
+    final payload =
+        _asStringMap(root['data']) ?? _asStringMap(root['detail']) ?? root;
+    final normalized = Map<String, dynamic>.from(payload);
+
+    normalized['poster'] ??= normalized['image'];
+    normalized['japaneseTitle'] ??=
+        normalized['alter_title'] ?? normalized['synonym'];
+    normalized['score'] ??= normalized['rating'];
+    normalized['releaseDate'] ??=
+        normalized['aired'] ?? _readInfoValue(normalized['info'], ['aired']);
+    normalized['type'] ??= _readInfoValue(normalized['info'], ['type', 'tipe']);
+    normalized['status'] ??= _readInfoValue(normalized['info'], ['status']);
+    normalized['duration'] ??= _readInfoValue(normalized['info'], [
+      'duration',
+      'durasi',
+    ]);
+    normalized['studio'] ??= _readInfoValue(normalized['info'], ['studio']);
+
+    final rawGenres = normalized['genreList'] ?? normalized['genres'];
+    if (rawGenres is List) {
+      normalized['genreList'] = rawGenres.map((genre) {
+        final map = _asStringMap(genre);
+        if (map == null) return genre;
+        return {'title': map['title'] ?? map['name'] ?? ''};
+      }).toList();
+    }
+
+    final rawEpisodes =
+        normalized['episodeList'] ??
+        normalized['episode_list'] ??
+        normalized['episodes'];
+    if (rawEpisodes is List) {
+      normalized['episodeList'] = rawEpisodes.map((episode) {
+        final map = _asStringMap(episode);
+        if (map == null) return episode;
+        return {
+          ...map,
+          'title': map['title'] ?? map['name'] ?? 'Episode',
+          'eps': map['eps'] ?? map['episode'] ?? map['num'],
+          'href': map['href'] ?? map['url'] ?? map['link'],
+        };
+      }).toList();
+    }
+
+    final rawRecommendations =
+        normalized['recommendedAnimeList'] ?? normalized['recommendations'];
+    if (rawRecommendations is List) {
+      normalized['recommendedAnimeList'] = rawRecommendations;
+    }
+
+    return AnimeDetail.fromJson(normalized, animeId, provider: provider);
+  }
+
+  Future<EpisodeStreamData> _getGenericProviderEpisode(
+    String episodeId, {
+    required String provider,
+    bool forceRefresh = false,
+  }) async {
+    final config = _selectableProvider(provider);
+    final path = config.episodePath(episodeId);
+    if (path == null) {
+      throw AnimeApiException(
+        '${config.name} tidak menyediakan stream episode.',
+      );
+    }
+    final json = await _fetchJson(path, forceRefresh: forceRefresh);
+    return parseGenericEpisodeResponse(
+      json,
+      episodeId: episodeId,
+      provider: provider,
+    );
+  }
+
+  @visibleForTesting
+  EpisodeStreamData parseGenericEpisodeResponse(
+    dynamic json, {
+    required String episodeId,
+    required String provider,
+  }) {
+    final root = _asStringMap(json);
+    if (root == null) {
+      throw const AnimeApiException('Format stream episode tidak dikenali.');
+    }
+    final payload = _asStringMap(root['data']) ?? root;
+    final rawStreams =
+        payload['streams'] ??
+        payload['stream_links'] ??
+        payload['mirrors'] ??
+        payload['servers'];
+    final serverList = <Map<String, dynamic>>[];
+
+    if (rawStreams is List) {
+      for (final rawStream in rawStreams) {
+        final stream = _asStringMap(rawStream);
+        if (stream == null) continue;
+        final title =
+            stream['name'] ??
+            stream['server'] ??
+            stream['resolution'] ??
+            'Server';
+        final rawUrl = stream['url'] ?? stream['embed'];
+        final rawServerId = stream['serverId'] ?? stream['data'];
+        final url = rawUrl?.toString();
+        serverList.add({
+          'title': title.toString(),
+          'serverId': rawServerId is Map
+              ? jsonEncode(rawServerId)
+              : rawServerId?.toString() ?? '',
+          if (url != null && url.isNotEmpty) 'url': url,
+        });
+      }
+    }
+
+    final defaultUrl =
+        payload['defaultStreamingUrl']?.toString() ??
+        payload['default_iframe']?.toString() ??
+        payload['streamUrl']?.toString() ??
+        payload['stream_url']?.toString() ??
+        serverList
+            .map((server) => server['url']?.toString())
+            .whereType<String>()
+            .firstOrNull;
+
+    if (serverList.isEmpty && defaultUrl != null && defaultUrl.isNotEmpty) {
+      serverList.add({'title': 'Default', 'serverId': '', 'url': defaultUrl});
+    }
+
+    final rawEpisodes = payload['episodeList'] ?? payload['all_episodes'];
+    final normalizedEpisodes = rawEpisodes is List
+        ? rawEpisodes.map((episode) {
+            final map = _asStringMap(episode);
+            if (map == null) return episode;
+            return {...map, 'href': map['href'] ?? map['url'] ?? map['link']};
+          }).toList()
+        : const <dynamic>[];
+
+    final normalized = <String, dynamic>{
+      'title':
+          payload['title'] ??
+          payload['episode_title'] ??
+          root['title'] ??
+          root['episode_title'] ??
+          'Episode Streaming',
+      'defaultStreamingUrl': defaultUrl,
+      'episodeList': normalizedEpisodes,
+      if (serverList.isNotEmpty)
+        'server': {
+          'qualities': [
+            {'title': 'Streaming', 'serverList': serverList},
+          ],
+        },
+    };
+
+    return EpisodeStreamData.fromJson(
+      normalized,
+      episodeId,
+      provider: provider,
+    );
+  }
+
+  Map<String, dynamic>? _asStringMap(dynamic value) {
+    if (value is! Map) return null;
+    return value.map((key, item) => MapEntry(key.toString(), item));
+  }
+
+  bool _looksLikeAnime(Map<String, dynamic> map) {
+    final hasTitle = map['title'] != null || map['name'] != null;
+    final hasIdentity =
+        map['animeId'] != null ||
+        map['slug'] != null ||
+        map['id'] != null ||
+        map['url'] != null ||
+        map['href'] != null;
+    return hasTitle && hasIdentity;
+  }
+
+  bool _supportsProviderItem(String provider, Map<String, dynamic> map) {
+    if (provider != 'winbu') return true;
+    final type = map['type']?.toString().trim().toLowerCase();
+    return type == null || type.isEmpty || type == 'anime' || type == 'donghua';
+  }
+
+  Map<String, dynamic> _normalizeProviderAnimeMap(
+    String provider,
+    Map<String, dynamic> map,
+  ) {
+    const episodeFeedProviders = {
+      'anoboy',
+      'oploverz',
+      'stream',
+      'animekuindo',
+      'donghub',
+      'animekompi',
+    };
+    if (!episodeFeedProviders.contains(provider)) return map;
+    final normalized = Map<String, dynamic>.from(map);
+    final slug = normalized['slug']?.toString();
+    if (slug != null) {
+      normalized['slug'] = slug.replaceFirst(
+        RegExp(r'-episode-\d+.*$', caseSensitive: false),
+        '',
+      );
+    }
+    return normalized;
+  }
+
+  bool _looksLikeDay(String value) {
+    const days = {
+      'senin',
+      'selasa',
+      'rabu',
+      'kamis',
+      'jumat',
+      'jum\'at',
+      'sabtu',
+      'minggu',
+      'monday',
+      'tuesday',
+      'wednesday',
+      'thursday',
+      'friday',
+      'saturday',
+      'sunday',
+    };
+    return days.contains(value.trim().toLowerCase());
+  }
+
+  String _homeSectionFor(String label) {
+    if (label.contains('popular') ||
+        label.contains('top') ||
+        label.contains('hot') ||
+        label.contains('slider') ||
+        label.contains('featured')) {
+      return 'featured';
+    }
+    if (label.contains('completed') ||
+        label.contains('movie') ||
+        label.contains('film')) {
+      return 'secondary';
+    }
+    return 'primary';
+  }
+
+  String? _readInfoValue(dynamic info, List<String> labels) {
+    final normalizedLabels = labels.map(_normalizeInfoLabel).toSet();
+    final infoMap = _asStringMap(info);
+    if (infoMap != null) {
+      for (final entry in infoMap.entries) {
+        if (normalizedLabels.contains(_normalizeInfoLabel(entry.key))) {
+          return entry.value?.toString();
+        }
+      }
+    }
+    if (info is List) {
+      for (final rawEntry in info) {
+        final entry = _asStringMap(rawEntry);
+        if (entry == null) continue;
+        final label = entry['label'] ?? entry['name'] ?? entry['title'];
+        if (label != null &&
+            normalizedLabels.contains(_normalizeInfoLabel(label.toString()))) {
+          return (entry['value'] ?? entry['content'])?.toString();
+        }
+      }
+    }
+    return null;
+  }
+
+  String _normalizeInfoLabel(String value) =>
+      value.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
 
   Future<dynamic> _fetchJson(String path, {bool forceRefresh = false}) async {
     final fullUrl = '$baseUrl$path';
@@ -375,6 +839,22 @@ class AnimeApiService extends ChangeNotifier {
     return parseScheduleResponse(json);
   }
 
+  Future<List<ScheduleDay>> getScheduleForProvider(
+    String provider, {
+    bool forceRefresh = false,
+  }) async {
+    if (provider == 'otakudesu') {
+      return getSchedule(forceRefresh: forceRefresh);
+    }
+    final config = _selectableProvider(provider);
+    final path = config.schedulePath();
+    if (path == null) {
+      throw AnimeApiException('${config.name} belum menyediakan jadwal.');
+    }
+    final json = await _fetchJson(path, forceRefresh: forceRefresh);
+    return parseProviderScheduleResponse(json, provider: provider);
+  }
+
   @visibleForTesting
   List<ScheduleDay> parseScheduleResponse(dynamic json) {
     if (json is! Map) {
@@ -399,6 +879,64 @@ class AnimeApiService extends ChangeNotifier {
           ),
         );
       }
+    }
+    return schedules;
+  }
+
+  @visibleForTesting
+  List<ScheduleDay> parseProviderScheduleResponse(
+    dynamic json, {
+    required String provider,
+  }) {
+    final schedules = <ScheduleDay>[];
+    final seenDays = <String>{};
+
+    void addDay(String day, dynamic rawItems) {
+      if (rawItems is! List) return;
+      final items = rawItems
+          .map(_asStringMap)
+          .whereType<Map<String, dynamic>>()
+          .where(_looksLikeAnime)
+          .map((item) => AnimeItem.fromJson(item, provider: provider))
+          .where((item) => item.animeId.isNotEmpty)
+          .toList();
+      if (items.isEmpty || !seenDays.add(day.toLowerCase())) return;
+      schedules.add(ScheduleDay(day: day, animeList: items));
+    }
+
+    void visit(dynamic value, int depth) {
+      if (depth > 4) return;
+      if (value is List) {
+        for (final rawDay in value) {
+          final dayMap = _asStringMap(rawDay);
+          if (dayMap == null) continue;
+          final day =
+              dayMap['day']?.toString() ??
+              dayMap['releaseDay']?.toString() ??
+              dayMap['name']?.toString();
+          final items =
+              dayMap['animeList'] ??
+              dayMap['anime_list'] ??
+              dayMap['anime'] ??
+              dayMap['items'];
+          if (day != null) addDay(day, items);
+        }
+        return;
+      }
+      final map = _asStringMap(value);
+      if (map == null) return;
+      for (final entry in map.entries) {
+        if (entry.value is List && _looksLikeDay(entry.key)) {
+          addDay(entry.key, entry.value);
+        } else {
+          visit(entry.value, depth + 1);
+        }
+      }
+    }
+
+    visit(json, 0);
+    if (schedules.isEmpty) {
+      throw const AnimeApiException('Format jadwal sumber belum dikenali.');
     }
     return schedules;
   }
@@ -434,13 +972,31 @@ class AnimeApiService extends ChangeNotifier {
   }
 
   /// Fetch Server Stream URL
-  Future<String?> getServerStreamUrl(String serverId) async {
+  Future<String?> getServerStreamUrl(
+    String serverId, {
+    String provider = 'otakudesu',
+  }) async {
     try {
-      final json = await _fetchJson('/anime/server/$serverId');
-      if (json['data'] != null && json['data']['url'] != null) {
-        return json['data']['url'].toString();
+      String path;
+      if (provider == 'samehadaku') {
+        path = '/anime/samehadaku/server/${Uri.encodeComponent(serverId)}';
+      } else if (provider == 'winbu') {
+        final descriptor = jsonDecode(serverId);
+        if (descriptor is! Map) return null;
+        final query = Uri(
+          queryParameters: descriptor.map(
+            (key, value) => MapEntry(key.toString(), value.toString()),
+          ),
+        ).query;
+        path = '/anime/winbu/server?$query';
+      } else {
+        path = '/anime/server/${Uri.encodeComponent(serverId)}';
       }
-      return null;
+      final response = await _fetchJson(path);
+      final data = _asStringMap(response['data']);
+      return data?['url']?.toString() ??
+          response['embed_url']?.toString() ??
+          response['url']?.toString();
     } catch (e) {
       return null;
     }
@@ -452,29 +1008,35 @@ class AnimeApiService extends ChangeNotifier {
     String provider = 'otakudesu',
   }) async {
     if (keyword.trim().isEmpty) return [];
-
-    if (provider == 'samehadaku') {
-      return searchSamehadaku(keyword);
-    } else if (provider == 'donghua') {
-      return searchDonghua(keyword);
+    final config = _selectableProvider(provider);
+    final path = config.searchPath(keyword);
+    if (path == null) {
+      throw AnimeApiException('${config.name} tidak mendukung pencarian.');
     }
-
-    final clean = Uri.encodeComponent(keyword.trim());
-    final json = await _fetchJson('/anime/search/$clean');
-    final data = json['data'] ?? {};
-    List<AnimeItem> results = [];
-    if (data['animeList'] is List) {
-      for (var item in data['animeList']) {
-        results.add(AnimeItem.fromJson(item, provider: provider));
-      }
-    }
-    return results;
+    final json = await _fetchJson(path);
+    return parseProviderAnimeList(json, provider: provider);
   }
 
   /// Fetch all genres
   Future<List<GenreItem>> getGenres({bool forceRefresh = false}) async {
     final json = await _fetchJson('/anime/genre', forceRefresh: forceRefresh);
     return parseGenreResponse(json);
+  }
+
+  Future<List<GenreItem>> getGenresForProvider(
+    String provider, {
+    bool forceRefresh = false,
+  }) async {
+    if (provider == 'otakudesu') {
+      return getGenres(forceRefresh: forceRefresh);
+    }
+    final config = _selectableProvider(provider);
+    final path = config.genresPath();
+    if (path == null) {
+      throw AnimeApiException('${config.name} belum menyediakan daftar genre.');
+    }
+    final json = await _fetchJson(path, forceRefresh: forceRefresh);
+    return parseProviderGenresResponse(json);
   }
 
   @visibleForTesting
@@ -500,6 +1062,37 @@ class AnimeApiService extends ChangeNotifier {
     return genres;
   }
 
+  @visibleForTesting
+  List<GenreItem> parseProviderGenresResponse(dynamic json) {
+    final genres = <GenreItem>[];
+    final seen = <String>{};
+
+    void visit(dynamic value, int depth) {
+      if (depth > 4) return;
+      if (value is List) {
+        for (final rawGenre in value) {
+          final map = _asStringMap(rawGenre);
+          if (map == null) continue;
+          final genre = GenreItem.fromJson(map);
+          if (genre.title.isEmpty || genre.genreId.isEmpty) continue;
+          if (seen.add(genre.genreId.toLowerCase())) genres.add(genre);
+        }
+        return;
+      }
+      final map = _asStringMap(value);
+      if (map == null) return;
+      for (final nested in map.values) {
+        visit(nested, depth + 1);
+      }
+    }
+
+    visit(json, 0);
+    if (genres.isEmpty) {
+      throw const AnimeApiException('Format genre sumber belum dikenali.');
+    }
+    return genres;
+  }
+
   /// Fetch anime by genre
   Future<List<AnimeItem>> getAnimeByGenre(
     String genreSlug, {
@@ -515,6 +1108,23 @@ class AnimeApiService extends ChangeNotifier {
       }
     }
     return list;
+  }
+
+  Future<List<AnimeItem>> getAnimeByGenreForProvider(
+    String genreSlug, {
+    required String provider,
+    int page = 1,
+  }) async {
+    if (provider == 'otakudesu') {
+      return getAnimeByGenre(genreSlug, page: page);
+    }
+    final config = _selectableProvider(provider);
+    final path = config.genrePath(genreSlug, page: page);
+    if (path == null) {
+      throw AnimeApiException('${config.name} belum mendukung filter genre.');
+    }
+    final json = await _fetchJson(path);
+    return parseProviderAnimeList(json, provider: provider);
   }
 
   // ==========================================

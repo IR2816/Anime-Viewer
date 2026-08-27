@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/anime_model.dart';
+import '../models/anime_provider.dart';
 import '../theme/app_theme.dart';
 import '../services/anime_api_service.dart';
 import '../services/storage_service.dart';
@@ -29,6 +30,8 @@ class _HomeScreenState extends State<HomeScreen> {
   List<AnimeItem> _completedList = [];
   List<AnimeItem> _filteredList = [];
   List<AnimeItem> _shortsList = [];
+  int _loadGeneration = 0;
+  int _categoryGeneration = 0;
 
   List<String> get _categories {
     if (widget.provider == 'samehadaku') {
@@ -36,6 +39,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (widget.provider == 'donghua') {
       return const ['Semua', 'Populer'];
+    }
+    if (widget.provider != 'otakudesu') {
+      return const ['Semua', 'Terbaru', 'Lainnya', 'Populer'];
     }
     return const [
       'Semua',
@@ -62,6 +68,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _loadGeneration++;
+    _categoryGeneration++;
     _storage.removeListener(_onLocalDataChanged);
     super.dispose();
   }
@@ -86,49 +94,42 @@ class _HomeScreenState extends State<HomeScreen> {
   void didUpdateWidget(covariant HomeScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.provider != widget.provider) {
+      _loadGeneration++;
+      _categoryGeneration++;
       _selectedCategory = 'Semua';
       _fetchHomeData();
     }
   }
 
   Future<void> _fetchHomeData({bool forceRefresh = false}) async {
+    final generation = ++_loadGeneration;
+    final provider = widget.provider;
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
 
     try {
-      if (widget.provider == 'samehadaku') {
-        final res = await _apiService.getSamehadakuHome(
-          forceRefresh: forceRefresh,
-        );
-        _ongoingList = (res['recent'] as List<AnimeItem>?) ?? [];
-        _completedList = (res['movie'] as List<AnimeItem>?) ?? [];
-        _shortsList = (res['top10'] as List<AnimeItem>?) ?? [];
-      } else if (widget.provider == 'donghua') {
-        final res = await _apiService.getDonghuaHome(
-          forceRefresh: forceRefresh,
-        );
-        _ongoingList = res;
-        _completedList = [];
-        _shortsList = res.length > 5 ? res.sublist(0, 5) : res;
-      } else {
-        // Otakudesu default
-        final res = await _apiService.getOtakudesuHome(
-          forceRefresh: forceRefresh,
-        );
-        _ongoingList = (res['ongoing'] as List<AnimeItem>?) ?? [];
-        _completedList = (res['completed'] as List<AnimeItem>?) ?? [];
-        _shortsList = _ongoingList.length > 5
-            ? _ongoingList.sublist(0, 5)
-            : _ongoingList;
+      final result = await _apiService.getHomeForProvider(
+        provider,
+        forceRefresh: forceRefresh,
+      );
+      if (!mounted ||
+          generation != _loadGeneration ||
+          provider != widget.provider) {
+        return;
       }
-
-      _applyFilter(_selectedCategory);
-
-      if (mounted) setState(() => _isLoading = false);
+      setState(() {
+        _ongoingList = result['primary'] ?? [];
+        _completedList = result['secondary'] ?? [];
+        _shortsList = result['featured'] ?? [];
+        _applyFilter(_selectedCategory);
+        _isLoading = false;
+      });
     } catch (e) {
-      if (mounted) {
+      if (mounted &&
+          generation == _loadGeneration &&
+          provider == widget.provider) {
         setState(() {
           _isLoading = false;
           _errorMessage = AnimeApiService.readableError(e);
@@ -138,11 +139,15 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _onSelectCategory(String cat) async {
+    final generation = ++_categoryGeneration;
+    final provider = widget.provider;
     setState(() => _selectedCategory = cat);
 
     if (cat == 'Semua' ||
         cat == 'Ongoing' ||
+        cat == 'Terbaru' ||
         cat == 'Completed' ||
+        cat == 'Lainnya' ||
         cat == 'Populer') {
       _applyFilter(cat);
       return;
@@ -151,15 +156,23 @@ class _HomeScreenState extends State<HomeScreen> {
     // Otherwise fetch by genre
     setState(() => _isLoading = true);
     try {
-      final list = await _apiService.getAnimeByGenre(cat.toLowerCase());
-      if (mounted) {
+      final list = await _apiService.getAnimeByGenreForProvider(
+        cat.toLowerCase(),
+        provider: provider,
+      );
+      if (mounted &&
+          generation == _categoryGeneration &&
+          provider == widget.provider &&
+          cat == _selectedCategory) {
         setState(() {
           _filteredList = list;
           _isLoading = false;
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted &&
+          generation == _categoryGeneration &&
+          provider == widget.provider) {
         setState(() {
           _filteredList = [];
           _isLoading = false;
@@ -169,9 +182,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _applyFilter(String cat) {
-    if (cat == 'Ongoing') {
+    if (cat == 'Ongoing' || cat == 'Terbaru') {
       _filteredList = _ongoingList;
-    } else if (cat == 'Completed') {
+    } else if (cat == 'Completed' || cat == 'Lainnya') {
       _filteredList = _completedList;
     } else if (cat == 'Populer') {
       _filteredList = _shortsList.isNotEmpty ? _shortsList : _ongoingList;
@@ -262,7 +275,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           children: [
                             Text(
                               _selectedCategory == 'Semua'
-                                  ? 'Rilis Episode Terbaru (${widget.provider.toUpperCase()})'
+                                  ? 'Rilis Episode Terbaru (${AnimeProviders.byId(widget.provider).shortName})'
                                   : 'Kategori: $_selectedCategory',
                               style: const TextStyle(
                                 fontSize: 15,

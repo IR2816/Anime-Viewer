@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/anime_model.dart';
+import '../models/anime_provider.dart';
 import '../theme/app_theme.dart';
 import '../services/anime_api_service.dart';
 import '../widgets/anime_video_card.dart';
@@ -35,6 +36,8 @@ class _ExploreScreenState extends State<ExploreScreen>
   String? _selectedGenre;
   List<AnimeItem> _genreAnimeList = [];
   bool _isLoadingGenreAnime = false;
+  int _loadGeneration = 0;
+  int _genreGeneration = 0;
 
   @override
   void initState() {
@@ -47,6 +50,8 @@ class _ExploreScreenState extends State<ExploreScreen>
   void didUpdateWidget(covariant ExploreScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.provider != widget.provider) {
+      _loadGeneration++;
+      _genreGeneration++;
       _hasLoaded = false;
       _schedules = [];
       _genres = [];
@@ -60,21 +65,16 @@ class _ExploreScreenState extends State<ExploreScreen>
 
   @override
   void dispose() {
+    _loadGeneration++;
+    _genreGeneration++;
     _tabController.dispose();
     super.dispose();
   }
 
   Future<void> _loadData() async {
-    if (widget.provider != 'otakudesu') {
-      setState(() {
-        _hasLoaded = true;
-        _isLoading = false;
-        _scheduleError = null;
-        _genreError = null;
-      });
-      return;
-    }
-
+    final generation = ++_loadGeneration;
+    final provider = widget.provider;
+    final config = AnimeProviders.byId(provider);
     _hasLoaded = true;
     setState(() {
       _isLoading = true;
@@ -86,18 +86,28 @@ class _ExploreScreenState extends State<ExploreScreen>
     List<GenreItem> genres = [];
     String? scheduleError;
     String? genreError;
-    try {
-      schedules = await _apiService.getSchedule();
-    } catch (e) {
-      scheduleError = AnimeApiService.readableError(e);
+    if (config.supportsSchedule) {
+      try {
+        schedules = await _apiService.getScheduleForProvider(provider);
+      } catch (e) {
+        scheduleError = AnimeApiService.readableError(e);
+      }
+    } else {
+      scheduleError = 'Jadwal belum tersedia untuk ${config.name}.';
     }
-    try {
-      genres = await _apiService.getGenres();
-    } catch (e) {
-      genreError = AnimeApiService.readableError(e);
+    if (config.supportsGenres) {
+      try {
+        genres = await _apiService.getGenresForProvider(provider);
+      } catch (e) {
+        genreError = AnimeApiService.readableError(e);
+      }
+    } else {
+      genreError = 'Daftar genre belum tersedia untuk ${config.name}.';
     }
 
-    if (mounted) {
+    if (mounted &&
+        generation == _loadGeneration &&
+        provider == widget.provider) {
       setState(() {
         _schedules = schedules;
         _genres = genres;
@@ -109,15 +119,21 @@ class _ExploreScreenState extends State<ExploreScreen>
   }
 
   Future<void> _retrySchedule() async {
+    final provider = widget.provider;
     setState(() {
       _isScheduleLoading = true;
       _scheduleError = null;
     });
     try {
-      final schedules = await _apiService.getSchedule(forceRefresh: true);
-      if (mounted) setState(() => _schedules = schedules);
+      final schedules = await _apiService.getScheduleForProvider(
+        provider,
+        forceRefresh: true,
+      );
+      if (mounted && provider == widget.provider) {
+        setState(() => _schedules = schedules);
+      }
     } catch (e) {
-      if (mounted) {
+      if (mounted && provider == widget.provider) {
         setState(() => _scheduleError = AnimeApiService.readableError(e));
       }
     } finally {
@@ -126,15 +142,21 @@ class _ExploreScreenState extends State<ExploreScreen>
   }
 
   Future<void> _retryGenres() async {
+    final provider = widget.provider;
     setState(() {
       _isGenreLoading = true;
       _genreError = null;
     });
     try {
-      final genres = await _apiService.getGenres(forceRefresh: true);
-      if (mounted) setState(() => _genres = genres);
+      final genres = await _apiService.getGenresForProvider(
+        provider,
+        forceRefresh: true,
+      );
+      if (mounted && provider == widget.provider) {
+        setState(() => _genres = genres);
+      }
     } catch (e) {
-      if (mounted) {
+      if (mounted && provider == widget.provider) {
         setState(() => _genreError = AnimeApiService.readableError(e));
       }
     } finally {
@@ -143,21 +165,30 @@ class _ExploreScreenState extends State<ExploreScreen>
   }
 
   Future<void> _loadGenreAnime(String genreSlug, String genreTitle) async {
+    final generation = ++_genreGeneration;
+    final provider = widget.provider;
     setState(() {
       _selectedGenre = genreTitle;
       _isLoadingGenreAnime = true;
     });
 
     try {
-      final list = await _apiService.getAnimeByGenre(genreSlug);
-      if (mounted) {
+      final list = await _apiService.getAnimeByGenreForProvider(
+        genreSlug,
+        provider: provider,
+      );
+      if (mounted &&
+          generation == _genreGeneration &&
+          provider == widget.provider) {
         setState(() {
           _genreAnimeList = list;
           _isLoadingGenreAnime = false;
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted &&
+          generation == _genreGeneration &&
+          provider == widget.provider) {
         setState(() {
           _genreAnimeList = [];
           _isLoadingGenreAnime = false;
@@ -168,44 +199,6 @@ class _ExploreScreenState extends State<ExploreScreen>
 
   @override
   Widget build(BuildContext context) {
-    if (widget.provider != 'otakudesu') {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(28),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(
-                Icons.travel_explore,
-                size: 54,
-                color: AppTheme.ytTextTertiary,
-              ),
-              const SizedBox(height: 14),
-              Text(
-                'Jadwal dan genre belum tersedia untuk ${widget.provider.toUpperCase()}',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: AppTheme.ytTextPrimary,
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Gunakan Beranda atau Pencarian untuk menjelajahi provider ini. Tidak ada request katalog lain yang dijalankan.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: AppTheme.ytTextSecondary,
-                  fontSize: 12,
-                  height: 1.4,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
     return Column(
       children: [
         // Explore Tabs: Jadwal Rilis & Kategori Genre
@@ -255,6 +248,13 @@ class _ExploreScreenState extends State<ExploreScreen>
   }
 
   Widget _buildScheduleView() {
+    final config = AnimeProviders.byId(widget.provider);
+    if (!config.supportsSchedule) {
+      return _buildUnavailable(
+        Icons.calendar_month_outlined,
+        'Jadwal belum tersedia untuk ${config.name}.',
+      );
+    }
     if (_isScheduleLoading) {
       return const Center(
         child: CircularProgressIndicator(color: AppTheme.ytRed),
@@ -321,6 +321,13 @@ class _ExploreScreenState extends State<ExploreScreen>
   }
 
   Widget _buildGenresView() {
+    final config = AnimeProviders.byId(widget.provider);
+    if (!config.supportsGenres) {
+      return _buildUnavailable(
+        Icons.category_outlined,
+        'Jelajah genre belum tersedia untuk ${config.name}.',
+      );
+    }
     if (_isGenreLoading) {
       return const Center(
         child: CircularProgressIndicator(color: AppTheme.ytRed),
@@ -467,6 +474,39 @@ class _ExploreScreenState extends State<ExploreScreen>
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.ytRed,
                 foregroundColor: Colors.white,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildUnavailable(IconData icon, String message) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: AppTheme.ytTextTertiary, size: 52),
+            const SizedBox(height: 14),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AppTheme.ytTextPrimary,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Tidak ada request pengganti yang dijalankan agar data antar-sumber tidak tercampur.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: AppTheme.ytTextSecondary,
+                fontSize: 12,
+                height: 1.4,
               ),
             ),
           ],

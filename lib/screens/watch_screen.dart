@@ -150,7 +150,10 @@ class _WatchScreenState extends State<WatchScreen> {
     }
 
     if (server.serverId.isNotEmpty) {
-      final url = await _apiService.getServerStreamUrl(server.serverId);
+      final url = await _apiService.getServerStreamUrl(
+        server.serverId,
+        provider: widget.provider,
+      );
       if (url != null && mounted) {
         setState(() => _currentStreamUrl = url);
       }
@@ -227,7 +230,10 @@ class _WatchScreenState extends State<WatchScreen> {
     String? downloadUrl = server.directUrl ?? server.href;
     if ((downloadUrl == null || downloadUrl.isEmpty) &&
         server.serverId.isNotEmpty) {
-      downloadUrl = await _apiService.getServerStreamUrl(server.serverId);
+      downloadUrl = await _apiService.getServerStreamUrl(
+        server.serverId,
+        provider: widget.provider,
+      );
     }
     return downloadUrl;
   }
