@@ -33,6 +33,8 @@ class StorageService extends ChangeNotifier {
   static const String _keyWatchLater = 'yt_watch_later';
   static const String _keyLiked = 'yt_liked_items';
   static const String _keyProvider = 'yt_selected_provider';
+  static const String _keyAdultContentAcknowledged =
+      'yt_adult_content_acknowledged';
   static const String _keySearchHistory = 'yt_search_history';
   static const String _keyRateLimitNoticeAcknowledged =
       'yt_rate_limit_notice_acknowledged';
@@ -256,15 +258,33 @@ class StorageService extends ChangeNotifier {
   String getSelectedProvider() {
     if (!_isInitialized) return AnimeProviders.fallbackId;
     final stored = _prefs.getString(_keyProvider);
-    return stored != null && AnimeProviders.isSelectable(stored)
-        ? stored
-        : AnimeProviders.fallbackId;
+    if (stored == null || !AnimeProviders.isSelectable(stored)) {
+      return AnimeProviders.fallbackId;
+    }
+    final config = AnimeProviders.byId(stored);
+    if (config.ageRestricted && !hasAcknowledgedAdultContent()) {
+      return AnimeProviders.fallbackId;
+    }
+    return stored;
   }
 
   Future<void> setSelectedProvider(String provider) async {
     if (!_isInitialized) await init();
     if (!AnimeProviders.isSelectable(provider)) return;
+    final config = AnimeProviders.byId(provider);
+    if (config.ageRestricted && !hasAcknowledgedAdultContent()) return;
     await _prefs.setString(_keyProvider, provider);
+    notifyListeners();
+  }
+
+  bool hasAcknowledgedAdultContent() {
+    if (!_isInitialized) return false;
+    return _prefs.getBool(_keyAdultContentAcknowledged) ?? false;
+  }
+
+  Future<void> acknowledgeAdultContent() async {
+    if (!_isInitialized) await init();
+    await _prefs.setBool(_keyAdultContentAcknowledged, true);
     notifyListeners();
   }
 
@@ -363,6 +383,7 @@ class StorageService extends ChangeNotifier {
         'watchLater': getWatchLater().map((item) => item.toJson()).toList(),
         'likedIds': getLikedIds(),
         'selectedProvider': getSelectedProvider(),
+        'adultContentAcknowledged': hasAcknowledgedAdultContent(),
         'searchHistory': getSearchHistory(),
         'rateLimitNoticeAcknowledged': hasAcknowledgedRateLimitNotice(),
       },
@@ -421,8 +442,14 @@ class StorageService extends ChangeNotifier {
               .toList()
         : <String>[];
     final provider = data['selectedProvider']?.toString();
+    final adultContentAcknowledged = data['adultContentAcknowledged'] == true;
+    final providerConfig = provider == null
+        ? null
+        : AnimeProviders.byId(provider);
     final validProvider =
-        provider != null && AnimeProviders.isSelectable(provider)
+        provider != null &&
+            AnimeProviders.isSelectable(provider) &&
+            (providerConfig?.ageRestricted != true || adultContentAcknowledged)
         ? provider
         : AnimeProviders.fallbackId;
 
@@ -441,6 +468,7 @@ class StorageService extends ChangeNotifier {
       ),
       _prefs.setStringList(_keyLiked, liked),
       _prefs.setString(_keyProvider, validProvider),
+      _prefs.setBool(_keyAdultContentAcknowledged, adultContentAcknowledged),
       _prefs.setStringList(_keySearchHistory, searchHistory),
       _prefs.setBool(
         _keyRateLimitNoticeAcknowledged,

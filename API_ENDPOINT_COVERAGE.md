@@ -17,8 +17,11 @@ Dokumen ini mencatat bagaimana endpoint pada daftar API penyedia dipakai oleh An
 | `donghub` | Donghub | Ya | Ya | Ya | Ya | Ya | Tidak |
 | `animekompi` | Animekompi | Ya | Ya | Ya | Ya | Ya | Ya |
 | `winbu` | Winbu | Anime saja | Anime saja | Ya | Ya | Ya | Ya |
+| `nekopoi` | Nekopoi (18+) | Ya, tanpa feed JAV | Ya | Ya | Ya | Tidak | Ya |
 
 Winbu juga memiliki film, series, TV show, dan konten lain. Versi saat ini sengaja menyaring hasil ke tipe anime/donghua karena model navigasi detail AnimeTube belum membawa tipe route Winbu. Descriptor `post`, `nume`, dan `type` dari episode Winbu diteruskan ke `/anime/winbu/server` hanya setelah pengguna memilih server.
+
+Nekopoi tersedia sebagai sumber manual berlabel `18+` dan membutuhkan konfirmasi usia pada pemilihan pertama. Home memakai `/anime/nekopoi/home`, tetapi bagian `latest_jav` sengaja tidak ditampilkan karena item tersebut tidak mengikuti kontrak detail seri/episode yang sama. Endpoint pencarian, genre, detail, episode, stream, dan download aktif; link download dipisahkan dari pilihan server player.
 
 ## Endpoint tambahan
 
@@ -32,7 +35,6 @@ Endpoint ongoing, completed, popular, movie, A-Z, season, studio, status, type, 
 | Nimegami | Nonaktif | Detail berisi grup download, tetapi dokumentasi tidak menyediakan endpoint episode player terpisah. |
 | Alqanime | Nonaktif | Dokumentasi tidak mencantumkan endpoint episode streaming. |
 | Kuramanime | Nonaktif | Ditandai `error` pada dokumentasi dan endpoint watch dapat memerlukan 15–30 detik. |
-| Nekopoi | Tidak dimasukkan | Konten 18+ tidak sesuai dengan aplikasi anime umum ini. |
 
 Sumber nonaktif tetap terlihat pada picker sebagai informasi, tetapi tidak dapat dipilih dan tidak menghasilkan request.
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/anime_provider.dart';
+import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 
 Future<String?> showProviderPicker(
@@ -217,6 +218,7 @@ class _ProviderPickerSheetState extends State<_ProviderPickerSheet> {
       AnimeProviderGroup.anime,
       AnimeProviderGroup.donghua,
       AnimeProviderGroup.mixed,
+      AnimeProviderGroup.adult,
       AnimeProviderGroup.unavailable,
     ];
     final widgets = <Widget>[];
@@ -231,14 +233,52 @@ class _ProviderPickerSheetState extends State<_ProviderPickerSheet> {
           (provider) => _ProviderTile(
             provider: provider,
             selected: provider.id == widget.currentProvider,
-            onTap: provider.selectable
-                ? () => Navigator.pop(context, provider.id)
-                : null,
+            onTap: provider.selectable ? () => _selectProvider(provider) : null,
           ),
         ),
       );
     }
     return widgets;
+  }
+
+  Future<void> _selectProvider(AnimeProviderConfig provider) async {
+    if (!provider.ageRestricted) {
+      if (mounted) Navigator.pop(context, provider.id);
+      return;
+    }
+
+    final storage = StorageService();
+    if (!storage.hasAcknowledgedAdultContent()) {
+      final accepted = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          backgroundColor: AppTheme.ytSurfaceElevated,
+          icon: const Icon(Icons.warning_amber_rounded, color: Colors.orange),
+          title: const Text('Konten khusus dewasa'),
+          content: const Text(
+            'Sumber ini memuat konten eksplisit 18+. Dengan melanjutkan, Anda '
+            'menyatakan telah berusia minimal 18 tahun dan memilih sumber ini '
+            'atas kehendak sendiri.',
+            style: TextStyle(color: AppTheme.ytTextSecondary, height: 1.4),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: AppTheme.ytRed),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Saya berusia 18+'),
+            ),
+          ],
+        ),
+      );
+      if (accepted != true) return;
+      await storage.acknowledgeAdultContent();
+    }
+
+    if (mounted) Navigator.pop(context, provider.id);
   }
 }
 
@@ -252,6 +292,7 @@ class _GroupTitle extends StatelessWidget {
     AnimeProviderGroup.anime => 'ANIME INDONESIA',
     AnimeProviderGroup.donghua => 'DONGHUA',
     AnimeProviderGroup.mixed => 'ANIME & KONTEN CAMPURAN',
+    AnimeProviderGroup.adult => 'KONTEN DEWASA 18+',
     AnimeProviderGroup.unavailable => 'BELUM KOMPATIBEL',
   };
 
@@ -318,6 +359,10 @@ class _ProviderTile extends StatelessWidget {
             if (selected) ...[
               const SizedBox(width: 7),
               const _TinyBadge(label: 'AKTIF', color: AppTheme.ytRed),
+            ],
+            if (provider.ageRestricted) ...[
+              const SizedBox(width: 7),
+              const _TinyBadge(label: '18+', color: Colors.orange),
             ],
           ],
         ),

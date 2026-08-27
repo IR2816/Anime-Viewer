@@ -99,8 +99,10 @@ void main() {
     test(
       'katalog hanya mengaktifkan sumber dengan rantai streaming lengkap',
       () {
-        expect(AnimeProviders.selectable, hasLength(11));
+        expect(AnimeProviders.selectable, hasLength(12));
         expect(AnimeProviders.isSelectable('animekompi'), isTrue);
+        expect(AnimeProviders.isSelectable('nekopoi'), isTrue);
+        expect(AnimeProviders.byId('nekopoi').ageRestricted, isTrue);
         expect(AnimeProviders.isSelectable('kusonime'), isFalse);
         expect(AnimeProviders.isSelectable('kura'), isFalse);
         expect(
@@ -224,6 +226,84 @@ void main() {
 
       expect(schedules.single.day, 'Senin');
       expect(schedules.single.animeList.single.provider, 'animasu');
+    });
+
+    test('home Nekopoi memakai seri episode dan mengecualikan feed JAV', () {
+      final result = service.parseProviderHomeResponse({
+        'data': {
+          'latest_episodes': [
+            {
+              'title': 'Episode Baru',
+              'slug': 'seri-uji-episode-2-subtitle-indonesia',
+              'series_slug': 'seri-uji',
+              'thumbnail': 'poster.jpg',
+            },
+          ],
+          'latest_jav': [
+            {
+              'title': 'Konten kategori lain',
+              'slug': 'konten-kategori-lain',
+              'thumbnail': 'other.jpg',
+            },
+          ],
+        },
+      }, provider: 'nekopoi');
+
+      expect(result['primary']!.single.animeId, 'seri-uji');
+      expect(result['primary']!.single.poster, 'poster.jpg');
+      expect(result['primary']!.single.provider, 'nekopoi');
+    });
+
+    test('detail dan download Nekopoi dinormalisasi secara terpisah', () {
+      final detail = service.parseGenericDetailResponse(
+        {
+          'data': {
+            'title': 'Seri Uji',
+            'thumbnail': 'detail.jpg',
+            'japan_name': 'Judul Jepang',
+            'producer': 'Studio Uji',
+            'genres': ['Fantasy'],
+            'episodes': [
+              {
+                'title': 'Episode 1',
+                'slug': 'seri-uji-episode-1-subtitle-indonesia',
+              },
+            ],
+          },
+        },
+        animeId: 'seri-uji',
+        provider: 'nekopoi',
+      );
+      final episode = service.parseGenericEpisodeResponse(
+        {
+          'data': {
+            'title': 'Episode 1',
+            'streams': [
+              {'server': 'Stream A', 'url': 'https://stream.test/embed'},
+            ],
+            'downloads': [
+              {
+                'quality': '720p',
+                'links': [
+                  {'host': 'Host A', 'url': 'https://download.test/file'},
+                ],
+              },
+            ],
+          },
+        },
+        episodeId: 'seri-uji-episode-1-subtitle-indonesia',
+        provider: 'nekopoi',
+      );
+
+      expect(detail.poster, 'detail.jpg');
+      expect(detail.japaneseTitle, 'Judul Jepang');
+      expect(detail.producers, 'Studio Uji');
+      expect(episode.qualities.single.serverList.single.title, 'Stream A');
+      expect(episode.downloadQualities.single.title, '720p');
+      expect(
+        episode.downloadQualities.single.serverList.single.directUrl,
+        'https://download.test/file',
+      );
     });
   });
 

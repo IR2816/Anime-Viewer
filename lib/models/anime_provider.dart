@@ -1,4 +1,11 @@
-enum AnimeProviderGroup { recommended, anime, donghua, mixed, unavailable }
+enum AnimeProviderGroup {
+  recommended,
+  anime,
+  donghua,
+  mixed,
+  adult,
+  unavailable,
+}
 
 class AnimeProviderConfig {
   final String id;
@@ -14,6 +21,7 @@ class AnimeProviderConfig {
   final String? genresPathTemplate;
   final String? genrePathTemplate;
   final bool selectable;
+  final bool ageRestricted;
   final String? unavailableReason;
 
   const AnimeProviderConfig({
@@ -30,6 +38,7 @@ class AnimeProviderConfig {
     this.genresPathTemplate,
     this.genrePathTemplate,
     this.selectable = true,
+    this.ageRestricted = false,
     this.unavailableReason,
   });
 
@@ -223,6 +232,21 @@ abstract final class AnimeProviders {
       schedulePathTemplate: '/anime/winbu/schedule?day=all',
       genresPathTemplate: '/anime/winbu/genres',
       genrePathTemplate: '/anime/winbu/genre/{id}?page={page}',
+    ),
+    AnimeProviderConfig(
+      id: 'nekopoi',
+      name: 'Nekopoi',
+      shortName: '18+',
+      description:
+          'Konten dewasa 18+ dengan katalog, genre, streaming, dan download.',
+      group: AnimeProviderGroup.adult,
+      homePathTemplate: '/anime/nekopoi/home',
+      searchPathTemplate: '/anime/nekopoi/search?q={query}&page={page}',
+      detailPathTemplate: '/anime/nekopoi/detail/{id}',
+      episodePathTemplate: '/anime/nekopoi/episode/{id}',
+      genresPathTemplate: '/anime/nekopoi/genres',
+      genrePathTemplate: '/anime/nekopoi/genre/{id}?page={page}',
+      ageRestricted: true,
     ),
     AnimeProviderConfig(
       id: 'kusonime',

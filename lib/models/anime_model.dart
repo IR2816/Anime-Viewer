@@ -52,6 +52,7 @@ class AnimeItem {
           json['poster']?.toString() ??
           json['thumb']?.toString() ??
           json['image']?.toString() ??
+          json['thumbnail']?.toString() ??
           '',
       animeId: id,
       href: json['href']?.toString() ?? json['url']?.toString(),
@@ -194,7 +195,12 @@ class AnimeDetail {
       title: json['title']?.toString() ?? 'Unknown Anime',
       japaneseTitle:
           json['japaneseTitle']?.toString() ?? json['japanese']?.toString(),
-      poster: json['poster']?.toString() ?? json['thumb']?.toString() ?? '',
+      poster:
+          json['poster']?.toString() ??
+          json['thumb']?.toString() ??
+          json['image']?.toString() ??
+          json['thumbnail']?.toString() ??
+          '',
       score: json['score']?.toString() ?? json['rating']?.toString(),
       producers: json['producers']?.toString(),
       type: json['type']?.toString(),
@@ -289,6 +295,7 @@ class EpisodeStreamData {
   final String? defaultStreamingUrl;
   final String? streamUrl;
   final List<StreamQuality> qualities;
+  final List<StreamQuality> downloadQualities;
   final List<EpisodeItem> episodeList;
   final List<String> genres;
   final String episodeId;
@@ -299,6 +306,7 @@ class EpisodeStreamData {
     this.defaultStreamingUrl,
     this.streamUrl,
     required this.qualities,
+    this.downloadQualities = const [],
     required this.episodeList,
     required this.genres,
     required this.episodeId,
@@ -316,6 +324,16 @@ class EpisodeStreamData {
       for (var q in (json['server']['qualities'] as List)) {
         if (q is Map<String, dynamic>) {
           qList.add(StreamQuality.fromJson(q));
+        }
+      }
+    }
+
+    List<StreamQuality> downloadList = [];
+    if (json['downloadServer'] is Map &&
+        (json['downloadServer'] as Map)['qualities'] is List) {
+      for (var q in (json['downloadServer']['qualities'] as List)) {
+        if (q is Map<String, dynamic>) {
+          downloadList.add(StreamQuality.fromJson(q));
         }
       }
     }
@@ -346,6 +364,7 @@ class EpisodeStreamData {
       streamUrl:
           json['streamUrl']?.toString() ?? json['stream_url']?.toString(),
       qualities: qList,
+      downloadQualities: downloadList,
       episodeList: eps,
       genres: genreList,
       episodeId: episodeId,

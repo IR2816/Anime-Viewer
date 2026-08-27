@@ -278,8 +278,11 @@ class _WatchScreenState extends State<WatchScreen> {
   }
 
   void _showDownloadDialog() {
+    final downloadQualities = _streamData?.downloadQualities.isNotEmpty == true
+        ? _streamData!.downloadQualities
+        : _streamData?.qualities ?? <StreamQuality>[];
     final options = <(String, StreamServer)>[
-      for (final quality in _streamData?.qualities ?? <StreamQuality>[])
+      for (final quality in downloadQualities)
         for (final server in quality.serverList) (quality.title, server),
     ];
 

@@ -269,6 +269,7 @@ class AnimeApiService extends ChangeNotifier {
 
     void visit(dynamic value, String label, int depth) {
       if (depth > 4) return;
+      if (provider == 'nekopoi' && label.contains('latest_jav')) return;
       if (value is List) {
         final parsed = <AnimeItem>[];
         for (final rawItem in value) {
@@ -389,8 +390,12 @@ class AnimeApiService extends ChangeNotifier {
     final normalized = Map<String, dynamic>.from(payload);
 
     normalized['poster'] ??= normalized['image'];
+    normalized['poster'] ??= normalized['thumbnail'];
     normalized['japaneseTitle'] ??=
-        normalized['alter_title'] ?? normalized['synonym'];
+        normalized['alter_title'] ??
+        normalized['synonym'] ??
+        normalized['japan_name'];
+    normalized['producers'] ??= normalized['producer'];
     normalized['score'] ??= normalized['rating'];
     normalized['releaseDate'] ??=
         normalized['aired'] ?? _readInfoValue(normalized['info'], ['aired']);
@@ -474,6 +479,7 @@ class AnimeApiService extends ChangeNotifier {
         payload['mirrors'] ??
         payload['servers'];
     final serverList = <Map<String, dynamic>>[];
+    final downloadQualities = <Map<String, dynamic>>[];
 
     if (rawStreams is List) {
       for (final rawStream in rawStreams) {
@@ -494,6 +500,31 @@ class AnimeApiService extends ChangeNotifier {
               : rawServerId?.toString() ?? '',
           if (url != null && url.isNotEmpty) 'url': url,
         });
+      }
+    }
+
+    final rawDownloads = payload['downloads'];
+    if (rawDownloads is List) {
+      for (final rawGroup in rawDownloads) {
+        final group = _asStringMap(rawGroup);
+        if (group == null || group['links'] is! List) continue;
+        final downloadServers = <Map<String, dynamic>>[];
+        for (final rawLink in group['links'] as List) {
+          final link = _asStringMap(rawLink);
+          final url = link?['url']?.toString();
+          if (link == null || url == null || url.isEmpty) continue;
+          downloadServers.add({
+            'title': link['host']?.toString() ?? 'Download',
+            'serverId': '',
+            'url': url,
+          });
+        }
+        if (downloadServers.isNotEmpty) {
+          downloadQualities.add({
+            'title': group['quality']?.toString() ?? 'Download',
+            'serverList': downloadServers,
+          });
+        }
       }
     }
 
@@ -535,6 +566,8 @@ class AnimeApiService extends ChangeNotifier {
             {'title': 'Streaming', 'serverList': serverList},
           ],
         },
+      if (downloadQualities.isNotEmpty)
+        'downloadServer': {'qualities': downloadQualities},
     };
 
     return EpisodeStreamData.fromJson(
@@ -577,9 +610,17 @@ class AnimeApiService extends ChangeNotifier {
       'animekuindo',
       'donghub',
       'animekompi',
+      'nekopoi',
     };
     if (!episodeFeedProviders.contains(provider)) return map;
     final normalized = Map<String, dynamic>.from(map);
+    if (provider == 'nekopoi') {
+      final seriesSlug = normalized['series_slug']?.toString();
+      if (seriesSlug != null && seriesSlug.isNotEmpty) {
+        normalized['slug'] = seriesSlug;
+        return normalized;
+      }
+    }
     final slug = normalized['slug']?.toString();
     if (slug != null) {
       normalized['slug'] = slug.replaceFirst(
@@ -616,7 +657,8 @@ class AnimeApiService extends ChangeNotifier {
         label.contains('top') ||
         label.contains('hot') ||
         label.contains('slider') ||
-        label.contains('featured')) {
+        label.contains('featured') ||
+        label.contains('recommended')) {
       return 'featured';
     }
     if (label.contains('completed') ||

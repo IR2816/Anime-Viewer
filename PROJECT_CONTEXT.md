@@ -32,7 +32,9 @@ Detail episode memakai badge provider/kualitas/server, judul dengan hierarki kua
 
 ## Provider dan kontrak data
 
-Provider selectable: `otakudesu`, `samehadaku`, `donghua`, `animasu`, `anoboy`, `oploverz`, `stream`, `animekuindo`, `donghub`, `animekompi`, dan `winbu`. Sumber tersimpan pada `yt_selected_provider` dan selalu divalidasi melalui `AnimeProviders`; nilai lama/tidak dikenal kembali ke `otakudesu`. Semua `AnimeItem`, `AnimeDetail`, `EpisodeItem`, `EpisodeStreamData`, dan `WatchHistoryItem` membawa field `provider`; field itu wajib diteruskan antar-screen dan saat disimpan. `animeId` maupun `episodeId` hanya unik dalam provider-nya.
+Provider selectable: `otakudesu`, `samehadaku`, `donghua`, `animasu`, `anoboy`, `oploverz`, `stream`, `animekuindo`, `donghub`, `animekompi`, `winbu`, dan `nekopoi`. Sumber tersimpan pada `yt_selected_provider` dan selalu divalidasi melalui `AnimeProviders`; nilai lama/tidak dikenal kembali ke `otakudesu`. Semua `AnimeItem`, `AnimeDetail`, `EpisodeItem`, `EpisodeStreamData`, dan `WatchHistoryItem` membawa field `provider`; field itu wajib diteruskan antar-screen dan saat disimpan. `animeId` maupun `episodeId` hanya unik dalam provider-nya.
+
+Nekopoi adalah provider opsional khusus konten dewasa. Provider ini hanya muncul saat dipilih manual, diberi label `18+`, dan pemilihan pertama membutuhkan pengakuan usia yang disimpan lokal melalui `StorageService`. Feed JAV tidak dimasukkan ke Home karena tidak mengikuti rute detail seri yang sama. Server streaming dan grup download Nekopoi dinormalisasi secara terpisah agar tautan download tidak muncul sebagai pilihan player.
 
 | Provider | Home | Detail | Episode |
 | --- | --- | --- | --- |
@@ -47,6 +49,7 @@ Provider selectable: `otakudesu`, `samehadaku`, `donghua`, `animasu`, `anoboy`, 
 | Donghub | `/anime/donghub/home` | `/anime/donghub/detail/{slug}` | `/anime/donghub/episode/{slug}` |
 | Animekompi | `/anime/animekompi/home` | `/anime/animekompi/detail/{slug}` | `/anime/animekompi/episode/{slug}` |
 | Winbu | `/anime/winbu/home` | `/anime/winbu/anime/{id}` | `/anime/winbu/episode/{id}` |
+| Nekopoi (18+) | `/anime/nekopoi/home` | `/anime/nekopoi/detail/{slug}` | `/anime/nekopoi/episode/{slug}` |
 
 Base URL saat ini adalah `https://www.sankavollerei.web.id`. Perubahan endpoint atau parser harus divalidasi terhadap respons API nyata.
 
@@ -60,7 +63,7 @@ Explore melakukan lazy-load saat tab pertama kali dibuka dan hanya memanggil jad
 
 Pencarian hanya mengirim request setelah pengguna menekan tombol cari/submit dan membutuhkan minimal dua karakter; perubahan teks hanya memfilter saran lokal dari riwayat serta daftar saran bawaan. Layar pencarian membuka picker sumber yang sama dengan Header/Profile, mencegah respons query lama menimpa query/provider terbaru, menghindari request ulang untuk hasil identik yang masih tampil, dan mendukung penghapusan riwayat per item. Jangan menambahkan pencarian API per-keystroke atau pencarian serentak ke seluruh provider karena boros rate limit.
 
-`StorageService` adalah singleton `ChangeNotifier`. Key yang dipakai: `yt_subscriptions`, `yt_watch_history` (maksimal 50), `yt_watch_later`, `yt_liked_items`, `yt_selected_provider`, `yt_search_history` (maksimal 20), timestamp limiter API, dan status pengakuan peringatan rate limit. Identitas koleksi, Watch Later, riwayat, serta like harus merupakan kombinasi provider + ID. Like baru memakai format `provider::episodeId`; like lama tanpa prefix tetap dibaca sebagai Otakudesu agar preferensi lama aman.
+`StorageService` adalah singleton `ChangeNotifier`. Key yang dipakai: `yt_subscriptions`, `yt_watch_history` (maksimal 50), `yt_watch_later`, `yt_liked_items`, `yt_selected_provider`, `yt_search_history` (maksimal 20), `yt_adult_content_acknowledged`, timestamp limiter API, dan status pengakuan peringatan rate limit. Identitas koleksi, Watch Later, riwayat, serta like harus merupakan kombinasi provider + ID. Like baru memakai format `provider::episodeId`; like lama tanpa prefix tetap dibaca sebagai Otakudesu agar preferensi lama aman.
 
 Backup lokal memakai envelope `animetube-local-backup` versi 1 dan dapat disalin/dipulihkan melalui clipboard dari tab Anda. Restore mengganti data lokal setelah konfirmasi, memvalidasi format/versi, membatasi panjang history/search, dan tidak menyertakan credential, cache API, maupun timestamp limiter sementara.
 
@@ -74,6 +77,7 @@ Pada penggunaan pertama, `MainNavigationScreen` menampilkan dialog wajib tentang
 - Setelah operasi async, periksa `mounted` sebelum `setState` atau memakai `context`.
 - Layar berbasis API harus memiliki loading, error, empty state, dan retry yang sesuai. Gunakan `Wrap`, `Expanded`, atau scroll ketika dialog/toolbar berisi beberapa aksi agar layar kecil tidak overflow. `YtHeader` beralih ke kontrol provider ringkas dan menyembunyikan Cast pada lebar kurang dari 420 px.
 - Picker sumber berada di `provider_picker_sheet.dart`: searchable, grouped, menunjukkan capability, menonaktifkan sumber yang tidak kompatibel, dan tidak boleh menjalankan request hanya untuk menampilkan daftar.
+- Provider dengan `ageRestricted: true` wajib meminta konfirmasi 18+ sebelum pemilihan pertama dan tidak boleh diaktifkan otomatis tanpa pengakuan lokal/backup yang valid.
 - Beberapa tombol sekarang hanya `SnackBar`; jangan mempromosikannya sebagai fitur yang sudah benar-benar berjalan.
 - CI menjalankan format check, analyze, test, dan debug APK build. Pertahankan test fixture parser API dan round-trip backup bila mengubah kontraknya.
 

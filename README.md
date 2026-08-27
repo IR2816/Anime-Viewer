@@ -8,7 +8,7 @@ AnimeTube adalah aplikasi Flutter dengan tampilan dark bergaya YouTube untuk men
 ## Fitur utama
 
 - Beranda anime ongoing dan completed dengan feed responsif.
-- Sebelas sumber streaming yang dapat dipilih: **Otakudesu, Samehadaku, Donghua, Animasu, Anoboy, Oploverz, Anime Indo, Animekuindo, Donghub, Animekompi**, dan **Winbu**.
+- Dua belas sumber streaming yang dapat dipilih: **Otakudesu, Samehadaku, Donghua, Animasu, Anoboy, Oploverz, Anime Indo, Animekuindo, Donghub, Animekompi, Winbu**, dan **Nekopoi (18+, opsional)**.
 - Pemilih sumber berbentuk bottom sheet yang dapat dicari, dikelompokkan berdasarkan jenis konten, menampilkan kemampuan tiap sumber, dan tetap nyaman di layar kecil.
 - Pencarian anime beserta riwayat pencarian lokal.
 - Detail anime, daftar episode, sinopsis, genre, status, dan rekomendasi.
@@ -109,14 +109,14 @@ lib/
 └── widgets/                   # Komponen UI reusable
 ```
 
-Dokumentasi teknis lengkap tersedia di [`PROJECT_CONTEXT.md`](PROJECT_CONTEXT.md). Aturan untuk AI/agen pengembang ada di [`AGENTS.md`](AGENTS.md), sedangkan riwayat perubahan terdapat di [`UPDATE_2026-08-27.md`](UPDATE_2026-08-27.md) dan [`UPDATE_2026-08-25.md`](UPDATE_2026-08-25.md).
+Dokumentasi teknis lengkap tersedia di [`PROJECT_CONTEXT.md`](PROJECT_CONTEXT.md). Aturan untuk AI/agen pengembang ada di [`AGENTS.md`](AGENTS.md), sedangkan riwayat perubahan terbaru terdapat di [`UPDATE_2026-08-28.md`](UPDATE_2026-08-28.md).
 
 ## Arsitektur dan aturan penting
 
 - Widget dan screen tidak boleh memanggil REST API secara langsung; semua jaringan melalui `AnimeApiService`.
 - Widget dan screen tidak boleh memakai `SharedPreferences` secara langsung; semua data lokal melalui `StorageService`.
 - Identitas data selalu berupa kombinasi **provider + ID**. ID dari provider berbeda tidak boleh dianggap sebagai item yang sama.
-- Aplikasi hanya mengaktifkan sumber yang memiliki rantai Home/Search/Detail/Episode yang dapat dinormalisasi. Sumber download-only, endpoint error, dan konten 18+ tidak dicampur ke feed utama; lihat [`API_ENDPOINT_COVERAGE.md`](API_ENDPOINT_COVERAGE.md).
+- Aplikasi hanya mengaktifkan sumber yang memiliki rantai Home/Search/Detail/Episode yang dapat dinormalisasi. Provider 18+ hanya dapat dipilih manual, dilabeli dengan jelas, dan membutuhkan konfirmasi usia pada pemilihan pertama; lihat [`API_ENDPOINT_COVERAGE.md`](API_ENDPOINT_COVERAGE.md).
 - Jangan mengubah base URL, endpoint, batas 45 request/60 detik, atau TTL cache lima menit tanpa verifikasi API.
 - Jangan melakukan prefetch semua link download. URL server di-resolve hanya ketika dipilih pengguna.
 - Respons `429` mengaktifkan cooldown sesuai `Retry-After`, sedangkan refresh manual URL yang sama dibatasi minimal lima detik.
@@ -131,6 +131,7 @@ AnimeTube tidak memiliki akun atau sinkronisasi cloud. Berikut data yang disimpa
 - riwayat pencarian;
 - riwayat dan progress tontonan;
 - status bahwa peringatan rate limit sudah dibaca.
+- status pengakuan usia untuk provider konten dewasa.
 
 Menghapus data aplikasi akan menghapus seluruh data lokal tersebut.
 

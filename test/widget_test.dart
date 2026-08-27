@@ -62,4 +62,35 @@ void main() {
     expect(find.widgetWithText(ListTile, 'Animekompi'), findsOneWidget);
     expect(find.text('BELUM KOMPATIBEL'), findsNothing);
   });
+
+  testWidgets('provider 18+ meminta konfirmasi usia sebelum dipilih', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: Scaffold(
+          appBar: YtHeader(
+            currentProvider: 'otakudesu',
+            onProviderChanged: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byTooltip('Ganti provider'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Nekopoi');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(ListTile, 'Nekopoi'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Konten khusus dewasa'), findsOneWidget);
+    expect(find.text('Saya berusia 18+'), findsOneWidget);
+  });
 }
