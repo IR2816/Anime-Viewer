@@ -140,9 +140,9 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
             )
           : ListView(
               children: [
-                // Header Banner / Poster (16:9)
-                AspectRatio(
-                  aspectRatio: 16 / 9,
+                // Anime-first hero: cinematic backdrop plus a portrait cover.
+                SizedBox(
+                  height: 260,
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
@@ -160,41 +160,112 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                           child: const Icon(Icons.movie),
                         ),
                       ),
-                      Container(
-                        decoration: const BoxDecoration(
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
                           gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [Colors.transparent, Colors.black87],
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [
+                              Color(0xC8080B12),
+                              Color(0x9A111722),
+                              Color(0xF2080B12),
+                            ],
                           ),
                         ),
                       ),
-                      // Bottom Info Overlay
                       Positioned(
                         left: 16,
                         right: 16,
-                        bottom: 12,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                        bottom: 16,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-                            Text(
-                              _detail?.title ?? widget.item.title,
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.white,
+                            Container(
+                              width: 92,
+                              height: 132,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.16),
+                                  width: 1.2,
+                                ),
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.42),
+                                    blurRadius: 18,
+                                    offset: const Offset(0, 8),
+                                  ),
+                                ],
                               ),
-                            ),
-                            if (_detail?.japaneseTitle != null) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                _detail!.japaneseTitle!,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.white70,
+                              clipBehavior: Clip.antiAlias,
+                              child: CachedNetworkImage(
+                                imageUrl: ImageHelper.getProxiedUrl(
+                                  _detail?.poster.isNotEmpty == true
+                                      ? _detail!.poster
+                                      : widget.item.poster,
+                                ),
+                                fit: BoxFit.cover,
+                                errorWidget: (_, _, _) => const ColoredBox(
+                                  color: AppTheme.ytSurfaceElevated,
+                                  child: Icon(Icons.movie_outlined),
                                 ),
                               ),
-                            ],
+                            ),
+                            const SizedBox(width: 15),
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.only(bottom: 3),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        gradient: AppTheme.brandGradient,
+                                        borderRadius: BorderRadius.circular(8),
+                                      ),
+                                      child: Text(
+                                        widget.item.provider.toUpperCase(),
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 8,
+                                          fontWeight: FontWeight.w900,
+                                          letterSpacing: 0.65,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 9),
+                                    Text(
+                                      _detail?.title ?? widget.item.title,
+                                      maxLines: 3,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.w900,
+                                        color: Colors.white,
+                                        height: 1.16,
+                                        letterSpacing: -0.55,
+                                      ),
+                                    ),
+                                    if (_detail?.japaneseTitle != null) ...[
+                                      const SizedBox(height: 5),
+                                      Text(
+                                        _detail!.japaneseTitle!,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 10,
+                                          color: AppTheme.ytTextSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                       ),
@@ -252,7 +323,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                             foregroundColor: Colors.white,
                             padding: const EdgeInsets.symmetric(vertical: 14),
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(24),
+                              borderRadius: BorderRadius.circular(16),
                             ),
                           ),
                         ),
@@ -465,10 +536,10 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                                 margin: const EdgeInsets.only(bottom: 8),
                                 decoration: BoxDecoration(
                                   color: AppTheme.ytSurface,
-                                  borderRadius: BorderRadius.circular(8),
+                                  borderRadius: BorderRadius.circular(15),
                                   border: Border.all(
                                     color: AppTheme.ytBorder,
-                                    width: 0.5,
+                                    width: 0.7,
                                   ),
                                 ),
                                 child: ListTile(
@@ -476,8 +547,17 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                                     width: 44,
                                     height: 44,
                                     decoration: BoxDecoration(
-                                      color: AppTheme.ytSurfaceElevated,
-                                      borderRadius: BorderRadius.circular(6),
+                                      gradient: LinearGradient(
+                                        colors: [
+                                          AppTheme.ytRed.withValues(
+                                            alpha: 0.17,
+                                          ),
+                                          AppTheme.brandPurple.withValues(
+                                            alpha: 0.13,
+                                          ),
+                                        ],
+                                      ),
+                                      borderRadius: BorderRadius.circular(11),
                                     ),
                                     child: Center(
                                       child: Text(
@@ -507,8 +587,8 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                                     ),
                                   ),
                                   trailing: const Icon(
-                                    Icons.play_circle_fill,
-                                    color: AppTheme.ytRed,
+                                    Icons.play_circle_fill_rounded,
+                                    color: AppTheme.brandCyan,
                                     size: 28,
                                   ),
                                   onTap: () {

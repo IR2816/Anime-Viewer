@@ -234,18 +234,20 @@ class _SearchScreenState extends State<SearchScreen> {
     return Scaffold(
       backgroundColor: AppTheme.ytBackground,
       appBar: AppBar(
-        backgroundColor: AppTheme.ytSurface,
-        titleSpacing: 0,
+        backgroundColor: AppTheme.ytBackground,
+        toolbarHeight: 66,
+        titleSpacing: 2,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back, color: AppTheme.ytTextPrimary),
           onPressed: () => Navigator.pop(context),
         ),
         title: Container(
-          height: 40,
-          margin: const EdgeInsets.only(right: 4),
+          height: 44,
+          margin: const EdgeInsets.only(right: 6),
           decoration: BoxDecoration(
             color: AppTheme.ytSurfaceElevated,
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppTheme.ytBorder, width: 0.7),
           ),
           child: TextField(
             controller: _controller,
@@ -259,7 +261,10 @@ class _SearchScreenState extends State<SearchScreen> {
                 color: AppTheme.ytTextTertiary,
                 fontSize: 13,
               ),
+              filled: false,
               border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 16,
                 vertical: 10,
@@ -518,18 +523,18 @@ class _ProviderSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     final provider = AnimeProviders.byId(selectedProvider);
     return Material(
-      color: AppTheme.ytSurface,
+      color: AppTheme.ytBackground,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
           onTap: enabled ? onTap : null,
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
             decoration: BoxDecoration(
               color: AppTheme.ytSurfaceElevated,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppTheme.ytBorder, width: 0.5),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppTheme.ytBorder, width: 0.7),
             ),
             child: Row(
               children: [
@@ -539,8 +544,8 @@ class _ProviderSelector extends StatelessWidget {
                     vertical: 5,
                   ),
                   decoration: BoxDecoration(
-                    color: AppTheme.ytRed,
-                    borderRadius: BorderRadius.circular(7),
+                    gradient: AppTheme.brandGradient,
+                    borderRadius: BorderRadius.circular(9),
                   ),
                   child: Text(
                     provider.shortName,
@@ -559,20 +564,24 @@ class _ProviderSelector extends StatelessWidget {
                     style: const TextStyle(
                       color: AppTheme.ytTextPrimary,
                       fontSize: 12,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
                 const Text(
                   'Ganti',
                   style: TextStyle(
-                    color: AppTheme.ytRed,
+                    color: AppTheme.brandCyan,
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
                 const SizedBox(width: 3),
-                const Icon(Icons.expand_more, color: AppTheme.ytRed, size: 18),
+                const Icon(
+                  Icons.expand_more,
+                  color: AppTheme.brandCyan,
+                  size: 18,
+                ),
               ],
             ),
           ),

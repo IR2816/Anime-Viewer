@@ -201,27 +201,49 @@ class _ExploreScreenState extends State<ExploreScreen>
   Widget build(BuildContext context) {
     return Column(
       children: [
-        // Explore Tabs: Jadwal Rilis & Kategori Genre
         Container(
-          color: AppTheme.ytBackground,
+          height: 58,
+          margin: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+          padding: const EdgeInsets.all(5),
+          decoration: BoxDecoration(
+            color: AppTheme.ytSurface,
+            borderRadius: BorderRadius.circular(17),
+            border: Border.all(color: AppTheme.ytBorder, width: 0.7),
+          ),
           child: TabBar(
             controller: _tabController,
-            indicatorColor: AppTheme.ytRed,
-            indicatorWeight: 3,
+            dividerColor: Colors.transparent,
+            indicatorSize: TabBarIndicatorSize.tab,
+            indicator: BoxDecoration(
+              gradient: AppTheme.brandGradient,
+              borderRadius: BorderRadius.circular(13),
+            ),
             labelColor: AppTheme.ytTextPrimary,
             unselectedLabelColor: AppTheme.ytTextSecondary,
             labelStyle: const TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              fontSize: 11,
             ),
             tabs: const [
               Tab(
-                icon: Icon(Icons.calendar_month_outlined, size: 20),
-                text: 'Jadwal Rilis Harian',
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.calendar_month_rounded, size: 18),
+                    SizedBox(width: 7),
+                    Text('Jadwal'),
+                  ],
+                ),
               ),
               Tab(
-                icon: Icon(Icons.grid_view_rounded, size: 20),
-                text: 'Jelajah Genre',
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.grid_view_rounded, size: 18),
+                    SizedBox(width: 7),
+                    Text('Genre'),
+                  ],
+                ),
               ),
             ],
           ),

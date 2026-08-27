@@ -16,7 +16,7 @@ class YtHeader extends StatelessWidget implements PreferredSizeWidget {
   });
 
   @override
-  Size get preferredSize => const Size.fromHeight(56);
+  Size get preferredSize => const Size.fromHeight(64);
 
   Future<void> _showProviderDialog(BuildContext context) async {
     final selected = await showProviderPicker(
@@ -28,120 +28,6 @@ class YtHeader extends StatelessWidget implements PreferredSizeWidget {
     await StorageService().setSelectedProvider(selected);
   }
 
-  void _showNotificationsDialog(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: AppTheme.ytSurfaceElevated,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (ctx) {
-        return SafeArea(
-          child: Container(
-            height: 350,
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Notifikasi Terbaru',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.ytTextPrimary,
-                      ),
-                    ),
-                    IconButton(
-                      icon: const Icon(
-                        Icons.close,
-                        color: AppTheme.ytTextSecondary,
-                      ),
-                      onPressed: () => Navigator.pop(ctx),
-                    ),
-                  ],
-                ),
-                const Divider(),
-                Expanded(
-                  child: ListView(
-                    children: const [
-                      ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: AppTheme.ytRed,
-                          child: Icon(
-                            Icons.bolt,
-                            color: Colors.white,
-                            size: 20,
-                          ),
-                        ),
-                        title: Text(
-                          'Episode Baru Dirilis!',
-                          style: TextStyle(
-                            color: AppTheme.ytTextPrimary,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        subtitle: Text(
-                          'Anime favorit di Otakudesu & Samehadaku baru saja diupdate.',
-                          style: TextStyle(
-                            color: AppTheme.ytTextSecondary,
-                            fontSize: 12,
-                          ),
-                        ),
-                        trailing: Text(
-                          'Baru saja',
-                          style: TextStyle(
-                            color: AppTheme.ytTextTertiary,
-                            fontSize: 10,
-                          ),
-                        ),
-                      ),
-                      ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: AppTheme.ytChipBackground,
-                          child: Icon(
-                            Icons.shield,
-                            color: Colors.greenAccent,
-                            size: 20,
-                          ),
-                        ),
-                        title: Text(
-                          'API Rate Limit Safe',
-                          style: TextStyle(
-                            color: AppTheme.ytTextPrimary,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        subtitle: Text(
-                          'Smart cache aktif (50 req/menit terjaga aman).',
-                          style: TextStyle(
-                            color: AppTheme.ytTextSecondary,
-                            fontSize: 12,
-                          ),
-                        ),
-                        trailing: Text(
-                          'Aktif',
-                          style: TextStyle(
-                            color: AppTheme.ytTextTertiary,
-                            fontSize: 10,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final isCompact = MediaQuery.sizeOf(context).width < 420;
@@ -150,57 +36,95 @@ class YtHeader extends StatelessWidget implements PreferredSizeWidget {
     return AppBar(
       backgroundColor: AppTheme.ytBackground,
       elevation: 0,
-      titleSpacing: 14,
+      toolbarHeight: 64,
+      titleSpacing: 16,
       title: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // YouTube Style Red Play Logo
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+            width: 36,
+            height: 36,
             decoration: BoxDecoration(
-              color: AppTheme.ytRed,
-              borderRadius: BorderRadius.circular(6),
+              gradient: AppTheme.brandGradient,
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: [
+                BoxShadow(
+                  color: AppTheme.ytRed.withValues(alpha: 0.22),
+                  blurRadius: 14,
+                  offset: const Offset(0, 5),
+                ),
+              ],
             ),
-            child: const Icon(Icons.play_arrow, color: Colors.white, size: 16),
-          ),
-          const SizedBox(width: 8),
-          const Text(
-            'AnimeTube',
-            style: TextStyle(
-              color: AppTheme.ytTextPrimary,
-              fontWeight: FontWeight.w900,
-              fontSize: 19,
-              letterSpacing: -0.5,
+            child: const Stack(
+              alignment: Alignment.center,
+              children: [
+                Icon(Icons.play_arrow_rounded, color: Colors.white, size: 24),
+                Positioned(
+                  top: 5,
+                  right: 5,
+                  child: Icon(Icons.auto_awesome, color: Colors.white, size: 8),
+                ),
+              ],
             ),
           ),
-          if (!isCompact) const SizedBox(width: 4),
-          if (!isCompact)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
-              decoration: BoxDecoration(
-                color: AppTheme.ytSurfaceElevated,
-                borderRadius: BorderRadius.circular(4),
-                border: Border.all(color: AppTheme.ytBorder, width: 0.5),
-              ),
-              child: Text(
-                provider.shortName,
-                style: const TextStyle(
-                  fontSize: 9,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.ytRed,
+          const SizedBox(width: 10),
+          const Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'AnimeTube',
+                style: TextStyle(
+                  color: AppTheme.ytTextPrimary,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 18,
+                  letterSpacing: -0.6,
                 ),
               ),
+              Text(
+                'YOUR ANIME SPACE',
+                style: TextStyle(
+                  color: AppTheme.ytTextTertiary,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 7,
+                  letterSpacing: 1.35,
+                ),
+              ),
+            ],
+          ),
+          if (!isCompact) ...[
+            const SizedBox(width: 8),
+            Container(
+              width: 5,
+              height: 5,
+              decoration: const BoxDecoration(
+                color: AppTheme.brandCyan,
+                shape: BoxShape.circle,
+              ),
             ),
+          ],
         ],
       ),
       actions: [
-        // Provider switcher pill button
         if (isCompact)
           IconButton(
-            icon: const Icon(
-              Icons.tune,
-              size: 22,
-              color: AppTheme.ytTextPrimary,
+            icon: Container(
+              width: 34,
+              height: 34,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: AppTheme.ytSurfaceElevated,
+                borderRadius: BorderRadius.circular(11),
+                border: Border.all(color: AppTheme.ytBorder),
+              ),
+              child: Text(
+                provider.shortName.characters.take(2).toString(),
+                style: const TextStyle(
+                  color: AppTheme.ytRed,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
             ),
             tooltip: 'Ganti provider',
             onPressed: () => _showProviderDialog(context),
@@ -208,29 +132,29 @@ class YtHeader extends StatelessWidget implements PreferredSizeWidget {
         if (!isCompact)
           InkWell(
             onTap: () => _showProviderDialog(context),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(14),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              margin: const EdgeInsets.only(right: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              margin: const EdgeInsets.only(right: 6),
               decoration: BoxDecoration(
                 color: AppTheme.ytSurfaceElevated,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppTheme.ytBorder, width: 0.5),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppTheme.ytBorder, width: 0.7),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Icon(
-                    Icons.tune,
-                    size: 14,
-                    color: AppTheme.ytTextSecondary,
+                    Icons.hub_outlined,
+                    size: 15,
+                    color: AppTheme.brandCyan,
                   ),
                   const SizedBox(width: 4),
                   Text(
                     provider.name,
                     style: const TextStyle(
                       fontSize: 11,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w700,
                       color: AppTheme.ytTextPrimary,
                     ),
                   ),
@@ -243,42 +167,19 @@ class YtHeader extends StatelessWidget implements PreferredSizeWidget {
               ),
             ),
           ),
-        // Cast icon
-        if (!isCompact)
-          IconButton(
-            icon: const Icon(
-              Icons.cast,
-              size: 22,
+        IconButton(
+          icon: Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: AppTheme.ytSurfaceElevated,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(
+              Icons.search_rounded,
+              size: 21,
               color: AppTheme.ytTextPrimary,
             ),
-            tooltip: 'Cast',
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text(
-                    'Mencari perangkat streaming layar terdekat...',
-                  ),
-                  duration: Duration(seconds: 2),
-                ),
-              );
-            },
-          ),
-        // Notifications icon
-        IconButton(
-          icon: const Icon(
-            Icons.notifications_none_outlined,
-            size: 24,
-            color: AppTheme.ytTextPrimary,
-          ),
-          tooltip: 'Notifikasi',
-          onPressed: () => _showNotificationsDialog(context),
-        ),
-        // Search icon
-        IconButton(
-          icon: const Icon(
-            Icons.search,
-            size: 24,
-            color: AppTheme.ytTextPrimary,
           ),
           tooltip: 'Cari Anime',
           onPressed: () {
@@ -291,7 +192,7 @@ class YtHeader extends StatelessWidget implements PreferredSizeWidget {
             );
           },
         ),
-        const SizedBox(width: 4),
+        const SizedBox(width: 8),
       ],
     );
   }

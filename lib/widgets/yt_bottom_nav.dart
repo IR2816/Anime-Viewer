@@ -13,39 +13,39 @@ class YtBottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: AppTheme.ytBackground,
-        border: Border(top: BorderSide(color: AppTheme.ytBorder, width: 0.5)),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: AppTheme.ytSurface.withValues(alpha: 0.96),
+        border: const Border(
+          top: BorderSide(color: AppTheme.ytBorder, width: 0.7),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.25),
+            blurRadius: 18,
+            offset: const Offset(0, -5),
+          ),
+        ],
       ),
-      child: BottomNavigationBar(
-        currentIndex: currentIndex,
-        onTap: onTabSelected,
-        backgroundColor: AppTheme.ytBackground,
-        type: BottomNavigationBarType.fixed,
-        selectedItemColor: AppTheme.ytTextPrimary,
-        unselectedItemColor: AppTheme.ytTextSecondary,
-        selectedFontSize: 11,
-        unselectedFontSize: 11,
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.home_outlined),
-            activeIcon: Icon(Icons.home_filled),
+      child: NavigationBar(
+        selectedIndex: currentIndex,
+        onDestinationSelected: onTabSelected,
+        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.home_rounded),
             label: 'Beranda',
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.explore_outlined),
-            activeIcon: Icon(Icons.explore),
+          NavigationDestination(
+            icon: Icon(Icons.explore_rounded),
             label: 'Eksplor',
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.subscriptions_outlined),
-            activeIcon: Icon(Icons.subscriptions),
+          NavigationDestination(
+            icon: Icon(Icons.bookmarks_rounded),
             label: 'Koleksi',
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.video_library_outlined),
-            activeIcon: Icon(Icons.video_library),
+          NavigationDestination(
+            icon: Icon(Icons.person_rounded),
             label: 'Anda',
           ),
         ],

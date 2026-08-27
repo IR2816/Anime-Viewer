@@ -13,7 +13,7 @@ SDK Dart minimum yang dipakai adalah `^3.10.4`, selaras dengan Flutter SDK lokal
 | Lokasi | Tanggung jawab |
 | --- | --- |
 | `lib/main.dart` | Inisialisasi `StorageService`, system UI, dan root `MaterialApp`. |
-| `lib/theme/app_theme.dart` | Token warna dan theme dark. |
+| `lib/theme/app_theme.dart` | Token visual AnimeTube dan theme dark. |
 | `lib/models/anime_model.dart` | Model anime, detail, episode, stream, genre, dan riwayat. |
 | `lib/models/anime_provider.dart` | Katalog sumber, template endpoint, capability, status selectable, dan fallback provider. |
 | `lib/services/anime_api_service.dart` | Satu-satunya gateway API, cache, dan rate limit. |
@@ -71,6 +71,7 @@ Pada penggunaan pertama, `MainNavigationScreen` menampilkan dialog wajib tentang
 
 ## Konvensi UI dan batasan
 
+- Identitas visual mengikuti [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md): background hitam kebiruan, aksen coral–violet, highlight cyan, typography Plus Jakarta Sans, surface bersih, dan poster portrait. Pola navigasi boleh familiar seperti aplikasi video, tetapi jangan kembali menyalin palet maupun kartu YouTube secara literal.
 - Gunakan warna dari `AppTheme`, bahasa Indonesia, dan `ImageHelper.getProxiedUrl` beserta placeholder/error untuk poster. Pada Flutter Web, helper tersebut mem-proxy poster Otakudesu yang tidak mengirim header CORS.
 - Ikon launcher Android dibuat dari `assets/images/Icon.jpg`, tersedia sebagai legacy icon seluruh density serta adaptive/round icon Android 8+. Splash memakai latar dark dan logo yang sama. Jika gambar sumber berubah, regenerasi seluruh resource launcher dan splash agar hasil build konsisten.
 - Nama launcher Android adalah AnimeTube. Release signing membaca `android/key.properties` bila tersedia; file credential dan keystore wajib tetap di-ignore. Tanpa file tersebut build memakai debug signing hanya untuk pengujian/CI.

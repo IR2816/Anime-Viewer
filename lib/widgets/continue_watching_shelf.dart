@@ -23,29 +23,45 @@ class ContinueWatchingShelf extends StatelessWidget {
     if (items.isEmpty) return const SizedBox.shrink();
 
     return Padding(
-      padding: const EdgeInsets.only(top: 12, bottom: 6),
+      padding: const EdgeInsets.only(top: 14, bottom: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            padding: EdgeInsets.fromLTRB(14, 6, 14, 12),
             child: Row(
               children: [
-                Icon(Icons.history_rounded, color: AppTheme.ytRed, size: 21),
-                SizedBox(width: 8),
+                Icon(
+                  Icons.play_circle_fill_rounded,
+                  color: AppTheme.brandCyan,
+                  size: 23,
+                ),
+                SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    'Lanjutkan Menonton',
+                    style: TextStyle(
+                      color: AppTheme.ytTextPrimary,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                ),
                 Text(
-                  'Lanjutkan Menonton',
+                  'LOKAL',
                   style: TextStyle(
-                    color: AppTheme.ytTextPrimary,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
+                    color: AppTheme.ytTextTertiary,
+                    fontSize: 8,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1,
                   ),
                 ),
               ],
             ),
           ),
           SizedBox(
-            height: 166,
+            height: 178,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -54,10 +70,16 @@ class ContinueWatchingShelf extends StatelessWidget {
               itemBuilder: (context, index) {
                 final item = items[index];
                 final progress = item.progress.clamp(0.0, 1.0).toDouble();
-                return SizedBox(
-                  width: 210,
+                return Container(
+                  width: 220,
+                  padding: const EdgeInsets.all(7),
+                  decoration: BoxDecoration(
+                    color: AppTheme.ytSurface,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppTheme.ytBorder, width: 0.7),
+                  ),
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(13),
                     onTap: () {
                       Navigator.push(
                         context,
@@ -76,7 +98,7 @@ class ContinueWatchingShelf extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(12),
                           child: AspectRatio(
                             aspectRatio: 16 / 9,
                             child: Stack(
@@ -127,7 +149,11 @@ class ContinueWatchingShelf extends StatelessWidget {
                                     child: FractionallySizedBox(
                                       alignment: Alignment.centerLeft,
                                       widthFactor: progress,
-                                      child: Container(color: AppTheme.ytRed),
+                                      child: Container(
+                                        decoration: const BoxDecoration(
+                                          gradient: AppTheme.brandGradient,
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),

@@ -1,9 +1,11 @@
-import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+
 import '../models/anime_model.dart';
-import '../theme/app_theme.dart';
-import '../services/storage_service.dart';
+import '../models/anime_provider.dart';
 import '../screens/anime_detail_screen.dart';
+import '../services/storage_service.dart';
+import '../theme/app_theme.dart';
 import '../utils/image_helper.dart';
 
 class AnimeVideoCard extends StatelessWidget {
@@ -11,6 +13,26 @@ class AnimeVideoCard extends StatelessWidget {
   final VoidCallback? onTap;
 
   const AnimeVideoCard({super.key, required this.item, this.onTap});
+
+  void _openDetail(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => AnimeDetailScreen(item: item)),
+    );
+  }
+
+  Future<void> _toggleWatchLater(BuildContext context) async {
+    final added = await StorageService().toggleWatchLater(item);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            added ? 'Ditambahkan ke Tonton Nanti' : 'Dihapus dari Tonton Nanti',
+          ),
+        ),
+      );
+    }
+  }
 
   void _showMoreMenu(BuildContext context) {
     final storage = StorageService();
@@ -23,347 +45,33 @@ class AnimeVideoCard extends StatelessWidget {
       provider: item.provider,
     );
 
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
-      backgroundColor: AppTheme.ytSurfaceElevated,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (ctx) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Header with mini thumbnail and title
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  child: Row(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(6),
-                        child: CachedNetworkImage(
-                          imageUrl: ImageHelper.getProxiedUrl(item.poster),
-                          width: 48,
-                          height: 48,
-                          fit: BoxFit.cover,
-                          errorWidget: (context, url, error) => Container(
-                            width: 48,
-                            height: 48,
-                            color: AppTheme.ytSurface,
-                            child: const Icon(Icons.broken_image, size: 20),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              item.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                                color: AppTheme.ytTextPrimary,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${item.provider.toUpperCase()} • ${item.episodes != null ? 'Ep ${item.episodes}' : 'Anime'}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppTheme.ytTextSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const Divider(),
-                ListTile(
-                  leading: Icon(
-                    inWatchLater
-                        ? Icons.playlist_add_check
-                        : Icons.watch_later_outlined,
-                    color: inWatchLater
-                        ? AppTheme.ytRed
-                        : AppTheme.ytTextPrimary,
-                  ),
-                  title: Text(
-                    inWatchLater
-                        ? 'Hapus dari Tonton Nanti'
-                        : 'Simpan ke Tonton Nanti',
-                    style: TextStyle(
-                      color: inWatchLater
-                          ? AppTheme.ytRed
-                          : AppTheme.ytTextPrimary,
-                    ),
-                  ),
-                  onTap: () async {
-                    Navigator.pop(ctx);
-                    await storage.toggleWatchLater(item);
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            inWatchLater
-                                ? 'Dihapus dari Tonton Nanti'
-                                : 'Disimpan ke Tonton Nanti',
-                          ),
-                          duration: const Duration(seconds: 1),
-                        ),
-                      );
-                    }
-                  },
-                ),
-                ListTile(
-                  leading: Icon(
-                    isSubscribed
-                        ? Icons.subscriptions
-                        : Icons.subscriptions_outlined,
-                    color: isSubscribed
-                        ? AppTheme.ytRed
-                        : AppTheme.ytTextPrimary,
-                  ),
-                  title: Text(
-                    isSubscribed
-                        ? 'Berhenti Mengikuti (Koleksi)'
-                        : 'Ikuti / Simpan ke Koleksi',
-                    style: TextStyle(
-                      color: isSubscribed
-                          ? AppTheme.ytRed
-                          : AppTheme.ytTextPrimary,
-                    ),
-                  ),
-                  onTap: () async {
-                    Navigator.pop(ctx);
-                    await storage.toggleSubscription(item);
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            isSubscribed
-                                ? 'Dihapus dari Koleksi'
-                                : 'Ditambahkan ke Koleksi',
-                          ),
-                          duration: const Duration(seconds: 1),
-                        ),
-                      );
-                    }
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(
-                    Icons.info_outline,
-                    color: AppTheme.ytTextPrimary,
-                  ),
-                  title: const Text(
-                    'Lihat Detail Lengkap',
-                    style: TextStyle(color: AppTheme.ytTextPrimary),
-                  ),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => AnimeDetailScreen(item: item),
-                      ),
-                    );
-                  },
-                ),
-                ListTile(
-                  leading: const Icon(
-                    Icons.share_outlined,
-                    color: AppTheme.ytTextPrimary,
-                  ),
-                  title: const Text(
-                    'Bagikan',
-                    style: TextStyle(color: AppTheme.ytTextPrimary),
-                  ),
-                  onTap: () {
-                    Navigator.pop(ctx);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Tautan disalin: ${item.title}')),
-                    );
-                  },
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // Generate duration / episode badge string
-    String badgeText = '';
-    if (item.episodes != null && item.episodes!.isNotEmpty) {
-      badgeText = 'Ep ${item.episodes}';
-    } else if (item.latestReleaseDate != null &&
-        item.latestReleaseDate!.isNotEmpty) {
-      badgeText = item.latestReleaseDate!;
-    } else if (item.score != null && item.score!.isNotEmpty) {
-      badgeText = '★ ${item.score}';
-    } else {
-      badgeText = 'HD';
-    }
-
-    // Subtitle metadata line
-    List<String> metaParts = [];
-    metaParts.add(item.provider.toUpperCase());
-    if (item.episodes != null && item.episodes!.isNotEmpty) {
-      metaParts.add('Ep ${item.episodes}');
-    }
-    if (item.releaseDay != null && item.releaseDay!.isNotEmpty) {
-      metaParts.add(item.releaseDay!);
-    }
-    if (item.latestReleaseDate != null && item.latestReleaseDate!.isNotEmpty) {
-      metaParts.add(item.latestReleaseDate!);
-    }
-    if (item.score != null && item.score!.isNotEmpty) {
-      metaParts.add('★ ${item.score}');
-    }
-
-    final subtitleText = metaParts.join(' • ');
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 18),
-      child: InkWell(
-        onTap:
-            onTap ??
-            () {
-              // If href points to an episode directly or anime detail, route smartly
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (context) => AnimeDetailScreen(item: item),
-                ),
-              );
-            },
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 16:9 Thumbnail with Overlay Badge
-            AspectRatio(
-              aspectRatio: 16 / 9,
-              child: Stack(
-                fit: StackFit.expand,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
                 children: [
-                  CachedNetworkImage(
-                    imageUrl: ImageHelper.getProxiedUrl(item.poster),
-                    fit: BoxFit.cover,
-                    placeholder: (context, url) => Container(
-                      color: AppTheme.ytSurface,
-                      child: const Center(
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: AppTheme.ytRed,
-                        ),
-                      ),
-                    ),
-                    errorWidget: (context, url, error) => Container(
-                      color: AppTheme.ytSurface,
-                      child: const Center(
-                        child: Icon(
-                          Icons.movie_creation_outlined,
-                          size: 40,
-                          color: AppTheme.ytTextTertiary,
-                        ),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: CachedNetworkImage(
+                      imageUrl: ImageHelper.getProxiedUrl(item.poster),
+                      width: 54,
+                      height: 72,
+                      fit: BoxFit.cover,
+                      errorWidget: (_, _, _) => Container(
+                        width: 54,
+                        height: 72,
+                        color: AppTheme.ytSurface,
+                        child: const Icon(Icons.movie_outlined),
                       ),
                     ),
                   ),
-
-                  // Top Left Provider Tag
-                  Positioned(
-                    top: 8,
-                    left: 8,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.75),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        item.provider.toUpperCase(),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 0.3,
-                        ),
-                      ),
-                    ),
-                  ),
-
-                  // Bottom Right Duration / Episode Badge
-                  Positioned(
-                    bottom: 8,
-                    right: 8,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.85),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        badgeText,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            // Video Details Row (Avatar, Title, Subtitle, 3-dots)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 8, 4),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Channel / Anime Avatar
-                  CircleAvatar(
-                    radius: 18,
-                    backgroundColor: AppTheme.ytSurfaceElevated,
-                    backgroundImage: item.poster.isNotEmpty
-                        ? CachedNetworkImageProvider(
-                            ImageHelper.getProxiedUrl(item.poster),
-                          )
-                        : null,
-                    child: item.poster.isEmpty
-                        ? Text(
-                            item.title.isNotEmpty ? item.title[0] : 'A',
-                            style: const TextStyle(
-                              color: AppTheme.ytRed,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          )
-                        : null,
-                  ),
-                  const SizedBox(width: 12),
-
-                  // Title & Metadata
+                  const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -373,43 +81,339 @@ class AnimeVideoCard extends StatelessWidget {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
                             color: AppTheme.ytTextPrimary,
-                            height: 1.25,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 5),
                         Text(
-                          subtitleText,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          AnimeProviders.byId(item.provider).name,
                           style: const TextStyle(
-                            fontSize: 12,
                             color: AppTheme.ytTextSecondary,
+                            fontSize: 11,
                           ),
                         ),
                       ],
                     ),
                   ),
-
-                  // 3-Dots Action Button
-                  IconButton(
-                    icon: const Icon(
-                      Icons.more_vert,
-                      size: 20,
-                      color: AppTheme.ytTextSecondary,
-                    ),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
-                    onPressed: () => _showMoreMenu(context),
-                  ),
                 ],
               ),
-            ),
-          ],
+              const SizedBox(height: 16),
+              _MenuAction(
+                icon: inWatchLater
+                    ? Icons.bookmark_rounded
+                    : Icons.bookmark_outline_rounded,
+                title: inWatchLater
+                    ? 'Hapus dari Tonton Nanti'
+                    : 'Simpan ke Tonton Nanti',
+                active: inWatchLater,
+                onTap: () async {
+                  Navigator.pop(sheetContext);
+                  await _toggleWatchLater(context);
+                },
+              ),
+              _MenuAction(
+                icon: isSubscribed
+                    ? Icons.favorite_rounded
+                    : Icons.favorite_border_rounded,
+                title: isSubscribed
+                    ? 'Hapus dari Koleksi'
+                    : 'Tambahkan ke Koleksi',
+                active: isSubscribed,
+                onTap: () async {
+                  Navigator.pop(sheetContext);
+                  final added = await storage.toggleSubscription(item);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          added
+                              ? 'Ditambahkan ke Koleksi'
+                              : 'Dihapus dari Koleksi',
+                        ),
+                      ),
+                    );
+                  }
+                },
+              ),
+              _MenuAction(
+                icon: Icons.arrow_outward_rounded,
+                title: 'Buka detail anime',
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _openDetail(context);
+                },
+              ),
+            ],
+          ),
         ),
       ),
+    );
+  }
+
+  String get _episodeLabel {
+    final episodes = item.episodes?.trim();
+    if (episodes != null && episodes.isNotEmpty) return 'EP $episodes';
+    final score = item.score?.trim();
+    if (score != null && score.isNotEmpty) return '★ $score';
+    return 'ANIME';
+  }
+
+  String get _metadata {
+    final parts = <String>[
+      if (item.type?.trim().isNotEmpty == true) item.type!.trim(),
+      if (item.status?.trim().isNotEmpty == true) item.status!.trim(),
+      if (item.releaseDay?.trim().isNotEmpty == true) item.releaseDay!.trim(),
+      if (item.latestReleaseDate?.trim().isNotEmpty == true)
+        item.latestReleaseDate!.trim(),
+    ];
+    return parts.isEmpty ? 'Siap ditonton' : parts.take(2).join('  •  ');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = AnimeProviders.byId(item.provider);
+    return Container(
+      height: 170,
+      margin: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+      decoration: BoxDecoration(
+        color: AppTheme.ytSurface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppTheme.ytBorder, width: 0.7),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.14),
+            blurRadius: 16,
+            offset: const Offset(0, 7),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap ?? () => _openDetail(context),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 116,
+                height: double.infinity,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    CachedNetworkImage(
+                      imageUrl: ImageHelper.getProxiedUrl(item.poster),
+                      fit: BoxFit.cover,
+                      placeholder: (_, _) => Container(
+                        color: AppTheme.ytSurfaceElevated,
+                        child: const Center(
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: AppTheme.ytRed,
+                          ),
+                        ),
+                      ),
+                      errorWidget: (_, _, _) => Container(
+                        color: AppTheme.ytSurfaceElevated,
+                        child: const Icon(
+                          Icons.auto_awesome_motion_outlined,
+                          color: AppTheme.ytTextTertiary,
+                          size: 32,
+                        ),
+                      ),
+                    ),
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Colors.transparent, Color(0xCC080B12)],
+                          stops: [0.55, 1],
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 8,
+                      bottom: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.ytRed,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          _episodeLabel,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 9,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.35,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 13, 8, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppTheme.brandPurple.withValues(
+                                  alpha: 0.12,
+                                ),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Text(
+                                provider.name.toUpperCase(),
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: AppTheme.brandPurple,
+                                  fontSize: 8,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 0.55,
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (provider.ageRestricted) ...[
+                            const SizedBox(width: 5),
+                            const Text(
+                              '18+',
+                              style: TextStyle(
+                                color: AppTheme.brandGold,
+                                fontSize: 9,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 9),
+                      Text(
+                        item.title,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppTheme.ytTextPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          height: 1.28,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        _metadata,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppTheme.ytTextSecondary,
+                          fontSize: 10,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.play_circle_fill_rounded,
+                            color: AppTheme.brandCyan,
+                            size: 17,
+                          ),
+                          const SizedBox(width: 5),
+                          const Expanded(
+                            child: Text(
+                              'Lihat detail',
+                              style: TextStyle(
+                                color: AppTheme.ytTextPrimary,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Opsi anime',
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(
+                              Icons.more_horiz_rounded,
+                              color: AppTheme.ytTextSecondary,
+                              size: 21,
+                            ),
+                            onPressed: () => _showMoreMenu(context),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MenuAction extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _MenuAction({
+    required this.icon,
+    required this.title,
+    required this.onTap,
+    this.active = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+      leading: Container(
+        width: 42,
+        height: 42,
+        decoration: BoxDecoration(
+          color: (active ? AppTheme.ytRed : AppTheme.ytChipBackground)
+              .withValues(alpha: active ? 0.14 : 1),
+          borderRadius: BorderRadius.circular(13),
+        ),
+        child: Icon(
+          icon,
+          color: active ? AppTheme.ytRed : AppTheme.ytTextSecondary,
+          size: 21,
+        ),
+      ),
+      title: Text(
+        title,
+        style: TextStyle(
+          color: active ? AppTheme.ytRed : AppTheme.ytTextPrimary,
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      trailing: const Icon(
+        Icons.chevron_right_rounded,
+        color: AppTheme.ytTextTertiary,
+      ),
+      onTap: onTap,
     );
   }
 }

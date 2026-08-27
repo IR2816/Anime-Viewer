@@ -6,8 +6,11 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:anime_viewer/main.dart';
+import 'package:anime_viewer/models/anime_model.dart';
 import 'package:anime_viewer/services/anime_api_service.dart';
 import 'package:anime_viewer/services/storage_service.dart';
+import 'package:anime_viewer/theme/app_theme.dart';
+import 'package:anime_viewer/widgets/anime_video_card.dart';
 import 'package:anime_viewer/widgets/yt_header.dart';
 
 void main() {
@@ -42,7 +45,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        theme: ThemeData.dark(),
+        theme: AppTheme.darkTheme,
         home: Scaffold(
           appBar: YtHeader(
             currentProvider: 'otakudesu',
@@ -73,7 +76,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        theme: ThemeData.dark(),
+        theme: AppTheme.darkTheme,
         home: Scaffold(
           appBar: YtHeader(
             currentProvider: 'otakudesu',
@@ -92,5 +95,41 @@ void main() {
 
     expect(find.text('Konten khusus dewasa'), findsOneWidget);
     expect(find.text('Saya berusia 18+'), findsOneWidget);
+  });
+
+  testWidgets('kartu anime baru tidak overflow pada layar sempit', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: Scaffold(
+          body: ListView(
+            children: [
+              AnimeVideoCard(
+                item: AnimeItem(
+                  title:
+                      'Judul Anime yang Sangat Panjang untuk Menguji Tampilan Kartu',
+                  poster: '',
+                  animeId: 'anime-uji',
+                  episodes: '12',
+                  latestReleaseDate: 'Hari ini',
+                  provider: 'animekompi',
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.takeException(), isNull);
+    expect(find.text('Lihat detail'), findsOneWidget);
   });
 }

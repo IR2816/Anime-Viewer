@@ -1,6 +1,6 @@
 # AnimeTube
 
-AnimeTube adalah aplikasi Flutter dengan tampilan dark bergaya YouTube untuk mencari, menjelajahi, dan menonton anime dari beberapa provider dalam satu aplikasi. Data katalog dan tautan streaming diperoleh melalui REST API; proyek ini bukan backend maupun scraper.
+AnimeTube adalah aplikasi Flutter untuk mencari, menjelajahi, dan menonton anime dari beberapa provider dalam satu aplikasi. Interaksinya tetap familiar seperti aplikasi video modern, dengan identitas visual AnimeTube sendiri: dark navy, aksen coral–violet, highlight cyan, dan kartu berbasis poster anime. Data katalog dan tautan streaming diperoleh melalui REST API; proyek ini bukan backend maupun scraper.
 
 > [!WARNING]
 > API publik memiliki batas **50 request per menit**. AnimeTube memakai batas internal yang lebih aman, yaitu **45 request per 60 detik**, cache lima menit, deduplikasi request, dan fallback cache agar tidak melakukan spam. Jangan menghapus perlindungan ini atau melakukan refresh berulang. Pelanggaran dapat memperoleh tiga peringatan sebelum ban permanen.
@@ -109,7 +109,7 @@ lib/
 └── widgets/                   # Komponen UI reusable
 ```
 
-Dokumentasi teknis lengkap tersedia di [`PROJECT_CONTEXT.md`](PROJECT_CONTEXT.md). Aturan untuk AI/agen pengembang ada di [`AGENTS.md`](AGENTS.md), sedangkan riwayat perubahan terbaru terdapat di [`UPDATE_2026-08-28.md`](UPDATE_2026-08-28.md).
+Dokumentasi teknis lengkap tersedia di [`PROJECT_CONTEXT.md`](PROJECT_CONTEXT.md), sedangkan identitas UI dijelaskan di [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md). Aturan untuk AI/agen pengembang ada di [`AGENTS.md`](AGENTS.md), dan riwayat perubahan terbaru terdapat di [`UPDATE_2026-08-28.md`](UPDATE_2026-08-28.md).
 
 ## Arsitektur dan aturan penting
 

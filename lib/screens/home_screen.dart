@@ -256,7 +256,11 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   )
                 : ListView(
+                    padding: const EdgeInsets.only(bottom: 18),
                     children: [
+                      if (_selectedCategory == 'Semua')
+                        _HomeWelcomeBanner(provider: widget.provider),
+
                       if (_selectedCategory == 'Semua')
                         ContinueWatchingShelf(items: _continueWatching),
 
@@ -265,30 +269,57 @@ class _HomeScreenState extends State<HomeScreen> {
                           _shortsList.isNotEmpty)
                         ShortsShelf(
                           items: _shortsList,
-                          title: 'Trending & Spotlight',
+                          title: 'Pilihan AnimeTube',
                         ),
 
                       // Section Title
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+                        padding: const EdgeInsets.fromLTRB(14, 18, 14, 12),
                         child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-                            Text(
-                              _selectedCategory == 'Semua'
-                                  ? 'Rilis Episode Terbaru (${AnimeProviders.byId(widget.provider).shortName})'
-                                  : 'Kategori: $_selectedCategory',
-                              style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.bold,
-                                color: AppTheme.ytTextPrimary,
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    _selectedCategory == 'Semua'
+                                        ? 'Baru Dirilis'
+                                        : _selectedCategory,
+                                    style: const TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppTheme.ytTextPrimary,
+                                      letterSpacing: -0.45,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    'Dari ${AnimeProviders.byId(widget.provider).name}',
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      color: AppTheme.ytTextTertiary,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            const Spacer(),
-                            Text(
-                              '${_filteredList.length} Anime',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: AppTheme.ytTextSecondary,
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppTheme.ytChipBackground,
+                                borderRadius: BorderRadius.circular(9),
+                              ),
+                              child: Text(
+                                '${_filteredList.length} judul',
+                                style: const TextStyle(
+                                  fontSize: 9,
+                                  color: AppTheme.ytTextSecondary,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                           ],
@@ -315,6 +346,97 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _HomeWelcomeBanner extends StatelessWidget {
+  final String provider;
+
+  const _HomeWelcomeBanner({required this.provider});
+
+  @override
+  Widget build(BuildContext context) {
+    final source = AnimeProviders.byId(provider);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 14, 14, 2),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            AppTheme.ytRed.withValues(alpha: 0.18),
+            AppTheme.brandPurple.withValues(alpha: 0.11),
+            AppTheme.ytSurface,
+          ],
+        ),
+        border: Border.all(
+          color: AppTheme.ytRed.withValues(alpha: 0.24),
+          width: 0.8,
+        ),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'SELAMAT DATANG DI RUANG ANIMEMU',
+                  style: TextStyle(
+                    color: AppTheme.brandCyan,
+                    fontSize: 8,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1.25,
+                  ),
+                ),
+                const SizedBox(height: 7),
+                const Text(
+                  'Temukan cerita\nuntuk hari ini.',
+                  style: TextStyle(
+                    color: AppTheme.ytTextPrimary,
+                    fontSize: 21,
+                    fontWeight: FontWeight.w900,
+                    height: 1.15,
+                    letterSpacing: -0.65,
+                  ),
+                ),
+                const SizedBox(height: 9),
+                Text(
+                  'Sumber aktif  •  ${source.name}',
+                  style: const TextStyle(
+                    color: AppTheme.ytTextSecondary,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(
+              gradient: AppTheme.brandGradient,
+              borderRadius: BorderRadius.circular(21),
+              boxShadow: [
+                BoxShadow(
+                  color: AppTheme.brandPurple.withValues(alpha: 0.26),
+                  blurRadius: 22,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: const Icon(
+              Icons.auto_awesome_rounded,
+              color: Colors.white,
+              size: 30,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -12,7 +12,7 @@ class ShortsShelf extends StatelessWidget {
   const ShortsShelf({
     super.key,
     required this.items,
-    this.title = 'Anime Spotlight & Trending',
+    this.title = 'Pilihan AnimeTube',
   });
 
   @override
@@ -20,47 +20,63 @@ class ShortsShelf extends StatelessWidget {
     if (items.isEmpty) return const SizedBox.shrink();
 
     return Container(
+      margin: const EdgeInsets.only(top: 8, bottom: 10),
       padding: const EdgeInsets.symmetric(vertical: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Shorts Header (YouTube Shorts style)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
             child: Row(
               children: [
-                // Red Shorts Icon
                 Container(
-                  padding: const EdgeInsets.all(4),
+                  width: 34,
+                  height: 34,
                   decoration: BoxDecoration(
-                    color: AppTheme.ytRed,
-                    borderRadius: BorderRadius.circular(6),
+                    gradient: AppTheme.brandGradient,
+                    borderRadius: BorderRadius.circular(11),
                   ),
-                  child: const Icon(Icons.bolt, color: Colors.white, size: 16),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.ytTextPrimary,
-                    letterSpacing: -0.2,
+                  child: const Icon(
+                    Icons.auto_awesome_rounded,
+                    color: Colors.white,
+                    size: 17,
                   ),
                 ),
-                const Spacer(),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: AppTheme.ytTextPrimary,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                      const Text(
+                        'Spotlight dari sumber aktif',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: AppTheme.ytTextTertiary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 const Icon(
-                  Icons.chevron_right,
-                  color: AppTheme.ytTextSecondary,
+                  Icons.arrow_forward_rounded,
+                  color: AppTheme.brandCyan,
                   size: 20,
                 ),
               ],
             ),
           ),
 
-          // Horizontal 9:16 Cards List
           SizedBox(
-            height: 220,
+            height: 232,
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -68,10 +84,15 @@ class ShortsShelf extends StatelessWidget {
               itemBuilder: (context, index) {
                 final item = items[index];
                 return Container(
-                  width: 130,
-                  margin: const EdgeInsets.symmetric(horizontal: 4),
+                  width: 144,
+                  margin: const EdgeInsets.only(right: 10),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: AppTheme.ytBorder, width: 0.7),
+                  ),
+                  clipBehavior: Clip.antiAlias,
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(18),
                     onTap: () {
                       Navigator.push(
                         context,
@@ -82,13 +103,12 @@ class ShortsShelf extends StatelessWidget {
                     },
                     child: Stack(
                       children: [
-                        // Card Poster (9:16)
                         ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(18),
                           child: CachedNetworkImage(
                             imageUrl: ImageHelper.getProxiedUrl(item.poster),
-                            width: 130,
-                            height: 220,
+                            width: 144,
+                            height: 232,
                             fit: BoxFit.cover,
                             placeholder: (context, url) => Container(
                               color: AppTheme.ytSurface,
@@ -109,65 +129,49 @@ class ShortsShelf extends StatelessWidget {
                           ),
                         ),
 
-                        // Gradient Shadow at bottom for text readability
                         Positioned.fill(
                           child: Container(
                             decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(12),
+                              borderRadius: BorderRadius.circular(18),
                               gradient: const LinearGradient(
                                 begin: Alignment.topCenter,
                                 end: Alignment.bottomCenter,
                                 colors: [
+                                  Color(0x14080B12),
                                   Colors.transparent,
-                                  Colors.transparent,
-                                  Colors.black87,
+                                  Color(0xF2080B12),
                                 ],
                               ),
                             ),
                           ),
                         ),
 
-                        // Top rank / score badge
-                        if (item.score != null && item.score!.isNotEmpty)
-                          Positioned(
-                            top: 8,
-                            right: 8,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 5,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.75),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(
-                                    Icons.star,
-                                    color: Colors.amber,
-                                    size: 10,
-                                  ),
-                                  const SizedBox(width: 2),
-                                  Text(
-                                    item.score!,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ],
+                        Positioned(
+                          top: 10,
+                          left: 10,
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              gradient: AppTheme.brandGradient,
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                            child: Text(
+                              '${index + 1}',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w900,
                               ),
                             ),
                           ),
+                        ),
 
-                        // Bottom Title & Episodes
                         Positioned(
-                          left: 8,
-                          right: 8,
-                          bottom: 8,
+                          left: 11,
+                          right: 11,
+                          bottom: 11,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -177,7 +181,7 @@ class ShortsShelf extends StatelessWidget {
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   fontSize: 12,
-                                  fontWeight: FontWeight.bold,
+                                  fontWeight: FontWeight.w800,
                                   color: Colors.white,
                                   height: 1.2,
                                 ),
@@ -189,7 +193,7 @@ class ShortsShelf extends StatelessWidget {
                                     : item.provider.toUpperCase(),
                                 style: const TextStyle(
                                   fontSize: 10,
-                                  color: Colors.white70,
+                                  color: AppTheme.brandCyan,
                                 ),
                               ),
                             ],

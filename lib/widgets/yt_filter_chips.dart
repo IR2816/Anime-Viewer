@@ -16,11 +16,20 @@ class YtFilterChips extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 48,
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      height: 58,
+      decoration: BoxDecoration(
+        color: AppTheme.ytBackground,
+        border: Border(
+          bottom: BorderSide(
+            color: AppTheme.ytBorder.withValues(alpha: 0.55),
+            width: 0.6,
+          ),
+        ),
+      ),
+      padding: const EdgeInsets.symmetric(vertical: 10),
       child: ListView.builder(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
         itemCount: categories.length,
         itemBuilder: (context, index) {
           final cat = categories[index];
@@ -30,31 +39,36 @@ class YtFilterChips extends StatelessWidget {
           return Container(
             margin: const EdgeInsets.only(right: 8),
             child: InkWell(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(12),
               onTap: () => onSelected(cat),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
+                  horizontal: 14,
+                  vertical: 8,
                 ),
                 decoration: BoxDecoration(
-                  color: isSelected
-                      ? AppTheme.ytChipSelected
-                      : AppTheme.ytChipBackground,
-                  borderRadius: BorderRadius.circular(8),
+                  gradient: isSelected ? AppTheme.brandGradient : null,
+                  color: isSelected ? null : AppTheme.ytChipBackground,
+                  borderRadius: BorderRadius.circular(12),
                   border: isSelected
                       ? null
-                      : Border.all(
-                          color: AppTheme.ytBorder.withValues(alpha: 0.5),
-                          width: 0.5,
-                        ),
+                      : Border.all(color: AppTheme.ytBorder, width: 0.7),
+                  boxShadow: isSelected
+                      ? [
+                          BoxShadow(
+                            color: AppTheme.ytRed.withValues(alpha: 0.16),
+                            blurRadius: 12,
+                            offset: const Offset(0, 4),
+                          ),
+                        ]
+                      : null,
                 ),
                 child: Center(
                   child: Text(
                     cat,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: 12,
                       fontWeight: isSelected
                           ? FontWeight.bold
                           : FontWeight.w500,
