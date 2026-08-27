@@ -269,7 +269,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           _shortsList.isNotEmpty)
                         ShortsShelf(
                           items: _shortsList,
-                          title: 'Pilihan AnimeTube',
+                          title: 'Pilihan Minggu Ini',
                         ),
 
                       // Section Title
@@ -363,19 +363,8 @@ class _HomeWelcomeBanner extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(22),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            AppTheme.ytRed.withValues(alpha: 0.18),
-            AppTheme.brandPurple.withValues(alpha: 0.11),
-            AppTheme.ytSurface,
-          ],
-        ),
-        border: Border.all(
-          color: AppTheme.ytRed.withValues(alpha: 0.24),
-          width: 0.8,
-        ),
+        color: AppTheme.ytSurface,
+        border: Border.all(color: AppTheme.ytBorder, width: 0.8),
       ),
       child: Row(
         children: [
@@ -384,7 +373,7 @@ class _HomeWelcomeBanner extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'SELAMAT DATANG DI RUANG ANIMEMU',
+                  'BERANDA',
                   style: TextStyle(
                     color: AppTheme.brandCyan,
                     fontSize: 8,
@@ -394,7 +383,7 @@ class _HomeWelcomeBanner extends StatelessWidget {
                 ),
                 const SizedBox(height: 7),
                 const Text(
-                  'Temukan cerita\nuntuk hari ini.',
+                  'Rilis baru dan\ntontonanmu.',
                   style: TextStyle(
                     color: AppTheme.ytTextPrimary,
                     fontSize: 21,
@@ -419,19 +408,13 @@ class _HomeWelcomeBanner extends StatelessWidget {
             width: 64,
             height: 64,
             decoration: BoxDecoration(
-              gradient: AppTheme.brandGradient,
+              color: AppTheme.ytSurfaceElevated,
               borderRadius: BorderRadius.circular(21),
-              boxShadow: [
-                BoxShadow(
-                  color: AppTheme.brandPurple.withValues(alpha: 0.26),
-                  blurRadius: 22,
-                  offset: const Offset(0, 8),
-                ),
-              ],
+              border: Border.all(color: AppTheme.ytBorder, width: 0.8),
             ),
             child: const Icon(
-              Icons.auto_awesome_rounded,
-              color: Colors.white,
+              Icons.playlist_play_rounded,
+              color: AppTheme.ytRed,
               size: 30,
             ),
           ),

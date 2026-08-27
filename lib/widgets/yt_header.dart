@@ -45,26 +45,13 @@ class YtHeader extends StatelessWidget implements PreferredSizeWidget {
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              gradient: AppTheme.brandGradient,
+              color: AppTheme.ytRed,
               borderRadius: BorderRadius.circular(12),
-              boxShadow: [
-                BoxShadow(
-                  color: AppTheme.ytRed.withValues(alpha: 0.22),
-                  blurRadius: 14,
-                  offset: const Offset(0, 5),
-                ),
-              ],
             ),
-            child: const Stack(
-              alignment: Alignment.center,
-              children: [
-                Icon(Icons.play_arrow_rounded, color: Colors.white, size: 24),
-                Positioned(
-                  top: 5,
-                  right: 5,
-                  child: Icon(Icons.auto_awesome, color: Colors.white, size: 8),
-                ),
-              ],
+            child: const Icon(
+              Icons.play_arrow_rounded,
+              color: Colors.white,
+              size: 25,
             ),
           ),
           const SizedBox(width: 10),
@@ -82,7 +69,7 @@ class YtHeader extends StatelessWidget implements PreferredSizeWidget {
                 ),
               ),
               Text(
-                'YOUR ANIME SPACE',
+                'ANIME  •  DONGHUA',
                 style: TextStyle(
                   color: AppTheme.ytTextTertiary,
                   fontWeight: FontWeight.w700,

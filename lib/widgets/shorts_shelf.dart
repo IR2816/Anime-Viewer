@@ -12,7 +12,7 @@ class ShortsShelf extends StatelessWidget {
   const ShortsShelf({
     super.key,
     required this.items,
-    this.title = 'Pilihan AnimeTube',
+    this.title = 'Pilihan Minggu Ini',
   });
 
   @override
@@ -33,12 +33,13 @@ class ShortsShelf extends StatelessWidget {
                   width: 34,
                   height: 34,
                   decoration: BoxDecoration(
-                    gradient: AppTheme.brandGradient,
+                    color: AppTheme.ytSurfaceElevated,
                     borderRadius: BorderRadius.circular(11),
+                    border: Border.all(color: AppTheme.ytBorder, width: 0.7),
                   ),
                   child: const Icon(
-                    Icons.auto_awesome_rounded,
-                    color: Colors.white,
+                    Icons.star_rounded,
+                    color: AppTheme.ytRed,
                     size: 17,
                   ),
                 ),
@@ -57,7 +58,7 @@ class ShortsShelf extends StatelessWidget {
                         ),
                       ),
                       const Text(
-                        'Spotlight dari sumber aktif',
+                        'Judul populer dari sumber aktif',
                         style: TextStyle(
                           fontSize: 10,
                           color: AppTheme.ytTextTertiary,
@@ -154,13 +155,13 @@ class ShortsShelf extends StatelessWidget {
                             height: 28,
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
-                              gradient: AppTheme.brandGradient,
+                              color: AppTheme.ytTextPrimary,
                               borderRadius: BorderRadius.circular(9),
                             ),
                             child: Text(
                               '${index + 1}',
                               style: const TextStyle(
-                                color: Colors.white,
+                                color: AppTheme.ytBackground,
                                 fontSize: 11,
                                 fontWeight: FontWeight.w900,
                               ),

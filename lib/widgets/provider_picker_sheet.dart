@@ -109,11 +109,9 @@ class _ProviderPickerSheetState extends State<_ProviderPickerSheet> {
           margin: const EdgeInsets.fromLTRB(16, 4, 16, 12),
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFF281416), AppTheme.ytSurfaceElevated],
-            ),
+            color: AppTheme.ytSurfaceElevated,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: AppTheme.ytRed.withValues(alpha: 0.45)),
+            border: Border.all(color: AppTheme.ytBorder, width: 0.8),
           ),
           child: Row(
             children: [

@@ -48,21 +48,13 @@ class YtFilterChips extends StatelessWidget {
                   vertical: 8,
                 ),
                 decoration: BoxDecoration(
-                  gradient: isSelected ? AppTheme.brandGradient : null,
-                  color: isSelected ? null : AppTheme.ytChipBackground,
+                  color: isSelected
+                      ? AppTheme.ytTextPrimary
+                      : AppTheme.ytChipBackground,
                   borderRadius: BorderRadius.circular(12),
                   border: isSelected
                       ? null
                       : Border.all(color: AppTheme.ytBorder, width: 0.7),
-                  boxShadow: isSelected
-                      ? [
-                          BoxShadow(
-                            color: AppTheme.ytRed.withValues(alpha: 0.16),
-                            blurRadius: 12,
-                            offset: const Offset(0, 4),
-                          ),
-                        ]
-                      : null,
                 ),
                 child: Center(
                   child: Text(

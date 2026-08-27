@@ -823,7 +823,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'AnimeTube App v1.3.0',
+                'AnimeTube App v1.3.1',
                 style: TextStyle(fontSize: 12, color: AppTheme.ytTextTertiary),
               ),
               SizedBox(height: 2),

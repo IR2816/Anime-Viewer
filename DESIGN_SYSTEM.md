@@ -6,8 +6,8 @@ Dokumen ini menjaga agar tampilan AnimeTube konsisten ketika dikerjakan oleh AI 
 
 - **Karakter:** clean, modern, sedikit ekspresif, dan tidak penuh ornamen.
 - **Dasar:** hitam kebiruan, bukan hitam/abu-abu YouTube murni.
-- **Aksen utama:** gradient coral ke violet untuk identitas dan tindakan utama.
-- **Aksen sekunder:** cyan untuk status interaktif, progress, dan petunjuk navigasi.
+- **Aksen utama:** coral solid untuk brand dan tindakan utama.
+- **Aksen sekunder:** cyan atau violet hanya untuk status dan metadata tertentu.
 - **Konten utama:** poster portrait. Hindari memaksa poster anime menjadi thumbnail landscape bila tidak diperlukan.
 - **Hierarchy:** satu headline kuat, metadata kecil, dan maksimal satu tindakan visual dominan per area.
 
@@ -24,9 +24,9 @@ Seluruh token berada di `lib/theme/app_theme.dart`. Gunakan token tersebut dan j
 | Aksen coral | `AppTheme.ytRed` |
 | Aksen violet | `AppTheme.brandPurple` |
 | Aksen cyan | `AppTheme.brandCyan` |
-| Gradient brand | `AppTheme.brandGradient` |
-
 Nama `yt*` dipertahankan untuk kompatibilitas kode lama, tetapi nilainya sudah menjadi palet AnimeTube.
+
+Palet mengikuti pendekatan semantic color roles: background, beberapa tingkat surface, outline, primary, dan status memiliki fungsi masing-masing. Warna tidak digunakan hanya sebagai dekorasi.
 
 ## Bentuk dan jarak
 
@@ -39,7 +39,7 @@ Nama `yt*` dipertahankan untuk kompatibilitas kode lama, tetapi nilainya sudah m
 
 ## Komponen inti
 
-- Header menampilkan mark gradient AnimeTube, nama produk, sumber aktif, dan pencarian. Hindari ikon fitur palsu atau belum berfungsi.
+- Header menampilkan mark solid AnimeTube, nama produk, sumber aktif, dan pencarian. Hindari ikon fitur palsu atau belum berfungsi.
 - Bottom navigation memakai empat destination yang sama: Beranda, Eksplor, Koleksi, dan Anda.
 - Kartu feed memakai poster portrait, badge episode, provider, metadata ringkas, dan affordance menuju detail.
 - Spotlight memakai poster besar dan ranking visual, bukan meniru YouTube Shorts.
@@ -48,6 +48,12 @@ Nama `yt*` dipertahankan untuk kompatibilitas kode lama, tetapi nilainya sudah m
 ## Larangan
 
 - Jangan mengembalikan merah `#FF0000`, background `#0F0F0F`, atau layout kartu YouTube mentah.
-- Jangan menambahkan gradient pada setiap komponen; gradient hanya untuk brand mark, selection, dan CTA utama.
+- Gradient dekoratif tidak digunakan. Gradient hanya diizinkan sebagai scrim transparan di atas poster/video ketika diperlukan agar teks tetap terbaca.
 - Jangan memakai lebih dari dua warna aksen dalam satu komponen kecil.
 - Jangan menyembunyikan provider, episode, atau status penting demi estetika.
+
+## Referensi prinsip
+
+- [Material Design 3 — Color roles](https://m3.material.io/styles/color/roles): gunakan warna berdasarkan fungsi dan hubungan antarsurface.
+- [Apple Human Interface Guidelines — Color](https://developer.apple.com/design/human-interface-guidelines/color): utamakan hierarchy, contrast, serta jangan bergantung pada warna saja untuk menyampaikan status.
+- [GOV.UK Design System — Spacing](https://design-system.service.gov.uk/styles/spacing/): gunakan skala spacing yang konsisten untuk rhythm dan keterbacaan.

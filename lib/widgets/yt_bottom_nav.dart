@@ -19,13 +19,6 @@ class YtBottomNav extends StatelessWidget {
         border: const Border(
           top: BorderSide(color: AppTheme.ytBorder, width: 0.7),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.25),
-            blurRadius: 18,
-            offset: const Offset(0, -5),
-          ),
-        ],
       ),
       child: NavigationBar(
         selectedIndex: currentIndex,

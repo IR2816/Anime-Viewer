@@ -149,11 +149,7 @@ class ContinueWatchingShelf extends StatelessWidget {
                                     child: FractionallySizedBox(
                                       alignment: Alignment.centerLeft,
                                       widthFactor: progress,
-                                      child: Container(
-                                        decoration: const BoxDecoration(
-                                          gradient: AppTheme.brandGradient,
-                                        ),
-                                      ),
+                                      child: Container(color: AppTheme.ytRed),
                                     ),
                                   ),
                                 ),

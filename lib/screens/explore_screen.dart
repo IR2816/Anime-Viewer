@@ -215,10 +215,10 @@ class _ExploreScreenState extends State<ExploreScreen>
             dividerColor: Colors.transparent,
             indicatorSize: TabBarIndicatorSize.tab,
             indicator: BoxDecoration(
-              gradient: AppTheme.brandGradient,
+              color: AppTheme.ytTextPrimary,
               borderRadius: BorderRadius.circular(13),
             ),
-            labelColor: AppTheme.ytTextPrimary,
+            labelColor: AppTheme.ytBackground,
             unselectedLabelColor: AppTheme.ytTextSecondary,
             labelStyle: const TextStyle(
               fontWeight: FontWeight.w800,
@@ -436,13 +436,9 @@ class _ExploreScreenState extends State<ExploreScreen>
           onTap: () => _loadGenreAnime(genre.genreId, genre.title),
           child: Container(
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: [AppTheme.ytSurfaceElevated, AppTheme.ytSurface],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
+              color: AppTheme.ytSurface,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppTheme.ytBorder, width: 0.5),
+              border: Border.all(color: AppTheme.ytBorder, width: 0.7),
             ),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             child: Row(

@@ -544,7 +544,7 @@ class _ProviderSelector extends StatelessWidget {
                     vertical: 5,
                   ),
                   decoration: BoxDecoration(
-                    gradient: AppTheme.brandGradient,
+                    color: AppTheme.ytRed,
                     borderRadius: BorderRadius.circular(9),
                   ),
                   child: Text(

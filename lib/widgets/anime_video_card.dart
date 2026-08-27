@@ -181,13 +181,6 @@ class AnimeVideoCard extends StatelessWidget {
         color: AppTheme.ytSurface,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: AppTheme.ytBorder, width: 0.7),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.14),
-            blurRadius: 16,
-            offset: const Offset(0, 7),
-          ),
-        ],
       ),
       clipBehavior: Clip.antiAlias,
       child: Material(
@@ -217,7 +210,7 @@ class AnimeVideoCard extends StatelessWidget {
                       errorWidget: (_, _, _) => Container(
                         color: AppTheme.ytSurfaceElevated,
                         child: const Icon(
-                          Icons.auto_awesome_motion_outlined,
+                          Icons.movie_outlined,
                           color: AppTheme.ytTextTertiary,
                           size: 32,
                         ),

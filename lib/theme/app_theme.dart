@@ -15,19 +15,13 @@ class AppTheme {
   static const Color brandGold = Color(0xFFFFC857);
   static const Color success = Color(0xFF58D6A7);
 
-  static const LinearGradient brandGradient = LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    colors: [ytRed, brandPurple],
-  );
-
   static const Color ytTextPrimary = Color(0xFFF6F7FB);
   static const Color ytTextSecondary = Color(0xFFACB6C8);
   static const Color ytTextTertiary = Color(0xFF778297);
 
   static const Color ytChipBackground = Color(0xFF151D2A);
   static const Color ytChipSelected = ytRed;
-  static const Color ytChipSelectedText = Colors.white;
+  static const Color ytChipSelectedText = ytBackground;
 
   static ThemeData get darkTheme {
     final base = ThemeData(brightness: Brightness.dark, useMaterial3: true);

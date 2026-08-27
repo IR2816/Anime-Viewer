@@ -224,7 +224,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                                         vertical: 4,
                                       ),
                                       decoration: BoxDecoration(
-                                        gradient: AppTheme.brandGradient,
+                                        color: AppTheme.ytRed,
                                         borderRadius: BorderRadius.circular(8),
                                       ),
                                       child: Text(
@@ -547,17 +547,12 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                                     width: 44,
                                     height: 44,
                                     decoration: BoxDecoration(
-                                      gradient: LinearGradient(
-                                        colors: [
-                                          AppTheme.ytRed.withValues(
-                                            alpha: 0.17,
-                                          ),
-                                          AppTheme.brandPurple.withValues(
-                                            alpha: 0.13,
-                                          ),
-                                        ],
-                                      ),
+                                      color: AppTheme.ytSurfaceElevated,
                                       borderRadius: BorderRadius.circular(11),
+                                      border: Border.all(
+                                        color: AppTheme.ytBorder,
+                                        width: 0.7,
+                                      ),
                                     ),
                                     child: Center(
                                       child: Text(
