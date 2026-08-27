@@ -49,6 +49,8 @@ Endpoint `/anime/schedule` saat ini mengirim `data` langsung sebagai list dengan
 
 Explore melakukan lazy-load saat tab pertama kali dibuka. Endpoint jadwal dan genre saat ini hanya milik Otakudesu; saat Samehadaku atau Donghua aktif, tampilkan state informatif dan jangan diam-diam mengambil katalog Otakudesu. Filter genre di Beranda juga hanya ditampilkan untuk Otakudesu.
 
+Pencarian hanya mengirim request setelah pengguna menekan tombol cari/submit dan membutuhkan minimal dua karakter; perubahan teks hanya memfilter saran lokal dari riwayat serta daftar saran bawaan. Layar pencarian menyediakan pemilih provider, mencegah respons query lama menimpa query/provider terbaru, menghindari request ulang untuk hasil identik yang masih tampil, dan mendukung penghapusan riwayat per item. Jangan menambahkan pencarian API per-keystroke atau pencarian serentak ke seluruh provider karena boros rate limit.
+
 `StorageService` adalah singleton `ChangeNotifier`. Key yang dipakai: `yt_subscriptions`, `yt_watch_history` (maksimal 50), `yt_watch_later`, `yt_liked_items`, `yt_selected_provider`, `yt_search_history` (maksimal 20), timestamp limiter API, dan status pengakuan peringatan rate limit. Identitas koleksi, Watch Later, riwayat, serta like harus merupakan kombinasi provider + ID. Like baru memakai format `provider::episodeId`; like lama tanpa prefix tetap dibaca sebagai Otakudesu agar preferensi lama aman.
 
 Backup lokal memakai envelope `animetube-local-backup` versi 1 dan dapat disalin/dipulihkan melalui clipboard dari tab Anda. Restore mengganti data lokal setelah konfirmasi, memvalidasi format/versi, membatasi panjang history/search, dan tidak menyertakan credential, cache API, maupun timestamp limiter sementara.

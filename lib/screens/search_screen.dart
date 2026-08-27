@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
+
 import '../models/anime_model.dart';
-import '../theme/app_theme.dart';
 import '../services/anime_api_service.dart';
 import '../services/storage_service.dart';
+import '../theme/app_theme.dart';
 import '../widgets/anime_video_card.dart';
 import '../widgets/shimmer_loading.dart';
 
@@ -16,17 +17,13 @@ class SearchScreen extends StatefulWidget {
 }
 
 class _SearchScreenState extends State<SearchScreen> {
-  final _apiService = AnimeApiService();
-  final _storage = StorageService();
-  final _controller = TextEditingController();
+  static const _providerLabels = <String, String>{
+    'otakudesu': 'Otakudesu',
+    'samehadaku': 'Samehadaku',
+    'donghua': 'Donghua',
+  };
 
-  late String _provider;
-  bool _isLoading = false;
-  String? _errorMessage;
-  List<AnimeItem> _results = [];
-  bool _hasSearched = false;
-
-  final List<String> _trendingKeywords = [
+  static const _popularKeywords = <String>[
     'One Piece',
     'Solo Leveling',
     'Kimetsu no Yaiba',
@@ -37,52 +34,198 @@ class _SearchScreenState extends State<SearchScreen> {
     'Re:Zero',
   ];
 
+  final _apiService = AnimeApiService();
+  final _storage = StorageService();
+  final _controller = TextEditingController();
+  final _focusNode = FocusNode();
+
+  late String _provider;
+  bool _isLoading = false;
+  String? _errorMessage;
+  List<AnimeItem> _results = [];
+  bool _hasSearched = false;
+  String _draftQuery = '';
+  String? _lastSuccessfulQuery;
+  String? _lastSuccessfulProvider;
+  int _searchGeneration = 0;
+
   @override
   void initState() {
     super.initState();
-    _provider = widget.initialProvider;
+    _provider = _providerLabels.containsKey(widget.initialProvider)
+        ? widget.initialProvider
+        : 'otakudesu';
   }
 
   @override
   void dispose() {
+    _searchGeneration++;
     _controller.dispose();
+    _focusNode.dispose();
     super.dispose();
   }
 
   Future<void> _performSearch(String query) async {
     final clean = query.trim();
-    if (clean.isEmpty) return;
+    if (clean.length < 2) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Masukkan minimal 2 karakter untuk mencari.'),
+        ),
+      );
+      return;
+    }
+
+    if (!_isLoading &&
+        _errorMessage == null &&
+        _lastSuccessfulQuery?.toLowerCase() == clean.toLowerCase() &&
+        _lastSuccessfulProvider == _provider) {
+      _focusNode.unfocus();
+      return;
+    }
+
+    final requestGeneration = ++_searchGeneration;
+    final requestProvider = _provider;
+    _setControllerText(clean);
+    _focusNode.unfocus();
 
     setState(() {
+      _draftQuery = clean;
       _isLoading = true;
       _errorMessage = null;
       _hasSearched = true;
     });
 
-    _controller.text = clean;
-    _storage.addSearchQuery(clean);
+    await _storage.addSearchQuery(clean);
 
     try {
-      final list = await _apiService.searchAnime(clean, provider: _provider);
-      if (mounted) {
-        setState(() {
-          _results = list;
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-          _errorMessage = AnimeApiService.readableError(e);
-        });
-      }
+      final list = await _apiService.searchAnime(
+        clean,
+        provider: requestProvider,
+      );
+      if (!mounted || requestGeneration != _searchGeneration) return;
+      setState(() {
+        _results = list;
+        _isLoading = false;
+        _lastSuccessfulQuery = clean;
+        _lastSuccessfulProvider = requestProvider;
+      });
+    } catch (error) {
+      if (!mounted || requestGeneration != _searchGeneration) return;
+      setState(() {
+        _results = [];
+        _isLoading = false;
+        _errorMessage = AnimeApiService.readableError(error);
+      });
     }
+  }
+
+  void _setControllerText(String value) {
+    if (_controller.text == value) return;
+    _controller.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+  }
+
+  void _onQueryChanged(String value) {
+    final clean = value.trim();
+    final matchesVisibleResult =
+        _hasSearched &&
+        _lastSuccessfulQuery?.toLowerCase() == clean.toLowerCase() &&
+        _lastSuccessfulProvider == _provider;
+
+    setState(() {
+      _draftQuery = value;
+      if (!matchesVisibleResult) {
+        _searchGeneration++;
+        _hasSearched = false;
+        _isLoading = false;
+        _errorMessage = null;
+        _results = [];
+      }
+    });
+  }
+
+  void _clearQuery() {
+    _searchGeneration++;
+    _controller.clear();
+    setState(() {
+      _draftQuery = '';
+      _hasSearched = false;
+      _isLoading = false;
+      _errorMessage = null;
+      _results = [];
+      _lastSuccessfulQuery = null;
+      _lastSuccessfulProvider = null;
+    });
+    _focusNode.requestFocus();
+  }
+
+  Future<void> _changeProvider(String provider) async {
+    if (provider == _provider) return;
+    final shouldRepeatSearch =
+        _hasSearched && _controller.text.trim().length >= 2;
+    _searchGeneration++;
+    setState(() {
+      _provider = provider;
+      _hasSearched = false;
+      _isLoading = false;
+      _errorMessage = null;
+      _results = [];
+      _lastSuccessfulQuery = null;
+      _lastSuccessfulProvider = null;
+    });
+    if (shouldRepeatSearch) {
+      await _performSearch(_controller.text);
+    }
+  }
+
+  List<String> _localSuggestions(List<String> history) {
+    final clean = _draftQuery.trim().toLowerCase();
+    if (clean.isEmpty) return [];
+
+    final seen = <String>{};
+    final suggestions = <String>[];
+    for (final candidate in [...history, ..._popularKeywords]) {
+      final normalized = candidate.toLowerCase();
+      if (normalized.contains(clean) && seen.add(normalized)) {
+        suggestions.add(candidate);
+      }
+      if (suggestions.length == 8) break;
+    }
+    return suggestions;
+  }
+
+  Future<void> _confirmClearHistory() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Hapus riwayat pencarian?'),
+        content: const Text(
+          'Semua kata kunci yang tersimpan di perangkat ini akan dihapus.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await _storage.clearSearchHistory();
+    if (mounted) setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
     final history = _storage.getSearchHistory();
+    final canSearch = _controller.text.trim().length >= 2;
 
     return Scaffold(
       backgroundColor: AppTheme.ytBackground,
@@ -95,17 +238,19 @@ class _SearchScreenState extends State<SearchScreen> {
         ),
         title: Container(
           height: 40,
-          margin: const EdgeInsets.only(right: 8),
+          margin: const EdgeInsets.only(right: 4),
           decoration: BoxDecoration(
             color: AppTheme.ytSurfaceElevated,
             borderRadius: BorderRadius.circular(20),
           ),
           child: TextField(
             controller: _controller,
+            focusNode: _focusNode,
             autofocus: true,
+            textInputAction: TextInputAction.search,
             style: const TextStyle(color: AppTheme.ytTextPrimary, fontSize: 14),
             decoration: InputDecoration(
-              hintText: 'Cari anime di ${_provider.toUpperCase()}...',
+              hintText: 'Cari di ${_providerLabels[_provider]}...',
               hintStyle: const TextStyle(
                 color: AppTheme.ytTextTertiary,
                 fontSize: 13,
@@ -115,242 +260,392 @@ class _SearchScreenState extends State<SearchScreen> {
                 horizontal: 16,
                 vertical: 10,
               ),
-              suffixIcon: _controller.text.isNotEmpty
+              suffixIcon: _draftQuery.isNotEmpty
                   ? IconButton(
+                      tooltip: 'Bersihkan pencarian',
                       icon: const Icon(
                         Icons.clear,
                         size: 18,
                         color: AppTheme.ytTextSecondary,
                       ),
-                      onPressed: () {
-                        _controller.clear();
-                        setState(() {
-                          _hasSearched = false;
-                          _results = [];
-                        });
-                      },
+                      onPressed: _clearQuery,
                     )
                   : null,
             ),
             onSubmitted: _performSearch,
-            onChanged: (_) => setState(() {}),
+            onChanged: _onQueryChanged,
+            onTapOutside: (_) => _focusNode.unfocus(),
           ),
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.search, color: AppTheme.ytRed),
-            onPressed: () => _performSearch(_controller.text),
+            tooltip: canSearch ? 'Cari anime' : 'Masukkan minimal 2 karakter',
+            icon: Icon(
+              Icons.search,
+              color: canSearch ? AppTheme.ytRed : AppTheme.ytTextTertiary,
+            ),
+            onPressed: canSearch
+                ? () => _performSearch(_controller.text)
+                : null,
           ),
         ],
       ),
-      body: _isLoading
-          ? ListView(
-              children: const [
-                YtVideoCardSkeleton(),
-                YtVideoCardSkeleton(),
-                YtVideoCardSkeleton(),
-              ],
-            )
-          : _errorMessage != null
-          ? Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(
-                      Icons.search_off,
-                      color: AppTheme.ytRed,
-                      size: 50,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      _errorMessage!,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white70),
-                    ),
-                    const SizedBox(height: 16),
-                    ElevatedButton(
-                      onPressed: () => _performSearch(_controller.text),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.ytRed,
-                        foregroundColor: Colors.white,
-                      ),
-                      child: const Text('Cari Ulang'),
-                    ),
-                  ],
+      body: Column(
+        children: [
+          _ProviderSelector(
+            selectedProvider: _provider,
+            labels: _providerLabels,
+            enabled: !_isLoading,
+            onSelected: _changeProvider,
+          ),
+          Expanded(child: _buildContent(history)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildContent(List<String> history) {
+    if (_isLoading) {
+      return ListView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        children: const [
+          YtVideoCardSkeleton(),
+          YtVideoCardSkeleton(),
+          YtVideoCardSkeleton(),
+        ],
+      );
+    }
+
+    if (_errorMessage != null) {
+      return _SearchMessage(
+        icon: Icons.search_off,
+        iconColor: AppTheme.ytRed,
+        title: 'Pencarian gagal',
+        message: _errorMessage!,
+        actionLabel: 'Coba Lagi',
+        onAction: () => _performSearch(_controller.text),
+      );
+    }
+
+    if (_hasSearched) {
+      if (_results.isEmpty) {
+        return _SearchMessage(
+          icon: Icons.movie_filter_outlined,
+          title: 'Tidak ada hasil',
+          message:
+              'Anime "${_controller.text}" tidak ditemukan di ${_providerLabels[_provider]}. Coba ejaan lain atau pilih sumber berbeda.',
+        );
+      }
+      return ListView.builder(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.only(bottom: 16),
+        itemCount: _results.length + 1,
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+              child: Text(
+                '${_results.length} hasil untuk "${_lastSuccessfulQuery ?? _controller.text}" • ${_providerLabels[_provider]}',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: AppTheme.ytTextSecondary,
+                  fontSize: 12,
                 ),
               ),
-            )
-          : _hasSearched
-          ? _results.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(32),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(
-                            Icons.movie_filter_outlined,
-                            size: 64,
-                            color: AppTheme.ytTextTertiary,
-                          ),
-                          const SizedBox(height: 16),
-                          Text(
-                            'Tidak ditemukan hasil untuk "${_controller.text}"',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: AppTheme.ytTextPrimary,
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          const Text(
-                            'Coba gunakan kata kunci lain atau ganti provider API di pengaturan.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: AppTheme.ytTextSecondary,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ),
+            );
+          }
+          return AnimeVideoCard(item: _results[index - 1]);
+        },
+      );
+    }
+
+    if (_draftQuery.trim().isNotEmpty) {
+      return _buildSuggestions(history);
+    }
+
+    return _buildDiscovery(history);
+  }
+
+  Widget _buildSuggestions(List<String> history) {
+    final suggestions = _localSuggestions(history);
+    return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.only(top: 8, bottom: 24),
+      children: [
+        if (_draftQuery.trim().length < 2)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 8, 16, 12),
+            child: Text(
+              'Ketik minimal 2 karakter. Saran di bawah berasal dari perangkat dan tidak memakai request API.',
+              style: TextStyle(color: AppTheme.ytTextSecondary, fontSize: 12),
+            ),
+          ),
+        if (suggestions.isNotEmpty) ...[
+          const _SectionTitle(title: 'Saran lokal'),
+          ...suggestions.map(
+            (query) => ListTile(
+              leading: Icon(
+                history.any((item) => item.toLowerCase() == query.toLowerCase())
+                    ? Icons.history
+                    : Icons.search,
+                color: AppTheme.ytTextSecondary,
+                size: 20,
+              ),
+              title: Text(
+                query,
+                style: const TextStyle(
+                  color: AppTheme.ytTextPrimary,
+                  fontSize: 14,
+                ),
+              ),
+              trailing: const Icon(
+                Icons.north_west,
+                color: AppTheme.ytTextTertiary,
+                size: 16,
+              ),
+              onTap: () => _performSearch(query),
+            ),
+          ),
+        ] else
+          const _SearchMessage(
+            icon: Icons.manage_search,
+            title: 'Tekan tombol cari',
+            message:
+                'Tidak ada saran lokal yang cocok. Pencarian API hanya dilakukan setelah kamu menekan cari.',
+          ),
+      ],
+    );
+  }
+
+  Widget _buildDiscovery(List<String> history) {
+    return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      children: [
+        const _SectionTitle(title: 'Saran Pencarian'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: _popularKeywords
+                .map(
+                  (keyword) => ActionChip(
+                    avatar: const Icon(
+                      Icons.trending_up,
+                      size: 15,
+                      color: AppTheme.ytRed,
                     ),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    itemCount: _results.length,
-                    itemBuilder: (context, index) {
-                      return AnimeVideoCard(item: _results[index]);
-                    },
-                  )
-          : ListView(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              children: [
-                // Trending keywords suggestions
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 4,
-                  ),
-                  child: const Text(
-                    'Pencarian Populer & Trending',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.bold,
+                    label: Text(keyword),
+                    labelStyle: const TextStyle(
+                      fontSize: 12,
                       color: AppTheme.ytTextPrimary,
                     ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: _trendingKeywords.map((kw) {
-                      return InkWell(
-                        borderRadius: BorderRadius.circular(16),
-                        onTap: () => _performSearch(kw),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppTheme.ytSurfaceElevated,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: AppTheme.ytBorder,
-                              width: 0.5,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.trending_up,
-                                size: 14,
-                                color: AppTheme.ytRed,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                kw,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppTheme.ytTextPrimary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }).toList(),
-                  ),
-                ),
-
-                if (history.isNotEmpty) ...[
-                  const Divider(height: 24),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 4,
+                    backgroundColor: AppTheme.ytSurfaceElevated,
+                    side: const BorderSide(
+                      color: AppTheme.ytBorder,
+                      width: 0.5,
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text(
-                          'Riwayat Pencarian',
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.bold,
-                            color: AppTheme.ytTextPrimary,
-                          ),
-                        ),
-                        InkWell(
-                          onTap: () async {
-                            await _storage.clearSearchHistory();
-                            setState(() {});
-                          },
-                          child: const Text(
-                            'Hapus Semua',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: AppTheme.ytRed,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                    onPressed: () => _performSearch(keyword),
                   ),
-                  ...history.map((q) {
-                    return ListTile(
-                      leading: const Icon(
-                        Icons.history,
-                        color: AppTheme.ytTextSecondary,
-                        size: 20,
-                      ),
-                      title: Text(
-                        q,
-                        style: const TextStyle(
-                          color: AppTheme.ytTextPrimary,
-                          fontSize: 13,
-                        ),
-                      ),
-                      trailing: const Icon(
-                        Icons.north_west,
-                        color: AppTheme.ytTextTertiary,
-                        size: 16,
-                      ),
-                      onTap: () => _performSearch(q),
-                    );
-                  }),
-                ],
-              ],
+                )
+                .toList(),
+          ),
+        ),
+        if (history.isNotEmpty) ...[
+          const Divider(height: 24),
+          _SectionTitle(
+            title: 'Riwayat Pencarian',
+            action: TextButton(
+              onPressed: _confirmClearHistory,
+              child: const Text(
+                'Hapus Semua',
+                style: TextStyle(fontSize: 11, color: AppTheme.ytRed),
+              ),
             ),
+          ),
+          ...history.map(
+            (query) => ListTile(
+              leading: const Icon(
+                Icons.history,
+                color: AppTheme.ytTextSecondary,
+                size: 20,
+              ),
+              title: Text(
+                query,
+                style: const TextStyle(
+                  color: AppTheme.ytTextPrimary,
+                  fontSize: 13,
+                ),
+              ),
+              trailing: IconButton(
+                tooltip: 'Hapus dari riwayat',
+                icon: const Icon(
+                  Icons.close,
+                  color: AppTheme.ytTextTertiary,
+                  size: 18,
+                ),
+                onPressed: () async {
+                  await _storage.removeSearchQuery(query);
+                  if (mounted) setState(() {});
+                },
+              ),
+              onTap: () => _performSearch(query),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _ProviderSelector extends StatelessWidget {
+  final String selectedProvider;
+  final Map<String, String> labels;
+  final bool enabled;
+  final ValueChanged<String> onSelected;
+
+  const _ProviderSelector({
+    required this.selectedProvider,
+    required this.labels,
+    required this.enabled,
+    required this.onSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppTheme.ytSurface,
+      child: SizedBox(
+        height: 52,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          children: labels.entries
+              .map(
+                (entry) => Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(entry.value),
+                    selected: entry.key == selectedProvider,
+                    showCheckmark: false,
+                    labelStyle: TextStyle(
+                      color: entry.key == selectedProvider
+                          ? Colors.white
+                          : AppTheme.ytTextSecondary,
+                      fontSize: 12,
+                      fontWeight: entry.key == selectedProvider
+                          ? FontWeight.w600
+                          : FontWeight.normal,
+                    ),
+                    selectedColor: AppTheme.ytRed,
+                    backgroundColor: AppTheme.ytSurfaceElevated,
+                    side: BorderSide(
+                      color: entry.key == selectedProvider
+                          ? AppTheme.ytRed
+                          : AppTheme.ytBorder,
+                    ),
+                    onSelected: enabled ? (_) => onSelected(entry.key) : null,
+                  ),
+                ),
+              )
+              .toList(),
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionTitle extends StatelessWidget {
+  final String title;
+  final Widget? action;
+
+  const _SectionTitle({required this.title, this.action});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+                color: AppTheme.ytTextPrimary,
+              ),
+            ),
+          ),
+          ?action,
+        ],
+      ),
+    );
+  }
+}
+
+class _SearchMessage extends StatelessWidget {
+  final IconData icon;
+  final Color iconColor;
+  final String title;
+  final String message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  const _SearchMessage({
+    required this.icon,
+    required this.title,
+    required this.message,
+    this.iconColor = AppTheme.ytTextTertiary,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 58, color: iconColor),
+            const SizedBox(height: 14),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AppTheme.ytTextPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AppTheme.ytTextSecondary,
+                fontSize: 12,
+                height: 1.4,
+              ),
+            ),
+            if (actionLabel != null && onAction != null) ...[
+              const SizedBox(height: 18),
+              FilledButton(
+                onPressed: onAction,
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppTheme.ytRed,
+                  foregroundColor: Colors.white,
+                ),
+                child: Text(actionLabel!),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

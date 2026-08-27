@@ -68,4 +68,17 @@ void main() {
       throwsA(isA<FormatException>()),
     );
   });
+
+  test('riwayat pencarian dapat dihapus per item tanpa peka huruf', () async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = StorageService();
+    await storage.init();
+    await storage.clearSearchHistory();
+
+    await storage.addSearchQuery('One Piece');
+    await storage.addSearchQuery('Naruto');
+    await storage.removeSearchQuery('ONE PIECE');
+
+    expect(storage.getSearchHistory(), ['Naruto']);
+  });
 }

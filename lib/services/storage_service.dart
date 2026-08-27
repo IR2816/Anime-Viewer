@@ -324,6 +324,16 @@ class StorageService extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> removeSearchQuery(String query) async {
+    if (!_isInitialized) await init();
+    final normalized = query.trim().toLowerCase();
+    final list = getSearchHistory()
+        .where((item) => item.trim().toLowerCase() != normalized)
+        .toList();
+    await _prefs.setStringList(_keySearchHistory, list);
+    notifyListeners();
+  }
+
   Future<void> clearSearchHistory() async {
     if (!_isInitialized) await init();
     await _prefs.remove(_keySearchHistory);
