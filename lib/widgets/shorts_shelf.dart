@@ -36,11 +36,7 @@ class ShortsShelf extends StatelessWidget {
                     color: AppTheme.ytRed,
                     borderRadius: BorderRadius.circular(6),
                   ),
-                  child: const Icon(
-                    Icons.bolt,
-                    color: Colors.white,
-                    size: 16,
-                  ),
+                  child: const Icon(Icons.bolt, color: Colors.white, size: 16),
                 ),
                 const SizedBox(width: 8),
                 Text(
@@ -53,7 +49,11 @@ class ShortsShelf extends StatelessWidget {
                   ),
                 ),
                 const Spacer(),
-                const Icon(Icons.chevron_right, color: AppTheme.ytTextSecondary, size: 20),
+                const Icon(
+                  Icons.chevron_right,
+                  color: AppTheme.ytTextSecondary,
+                  size: 20,
+                ),
               ],
             ),
           ),
@@ -93,12 +93,18 @@ class ShortsShelf extends StatelessWidget {
                             placeholder: (context, url) => Container(
                               color: AppTheme.ytSurface,
                               child: const Center(
-                                child: CircularProgressIndicator(strokeWidth: 2, color: AppTheme.ytRed),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: AppTheme.ytRed,
+                                ),
                               ),
                             ),
                             errorWidget: (context, url, error) => Container(
                               color: AppTheme.ytSurface,
-                              child: const Icon(Icons.movie, color: AppTheme.ytTextTertiary),
+                              child: const Icon(
+                                Icons.movie,
+                                color: AppTheme.ytTextTertiary,
+                              ),
                             ),
                           ),
                         ),
@@ -127,7 +133,10 @@ class ShortsShelf extends StatelessWidget {
                             top: 8,
                             right: 8,
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 2,
+                              ),
                               decoration: BoxDecoration(
                                 color: Colors.black.withValues(alpha: 0.75),
                                 borderRadius: BorderRadius.circular(4),
@@ -135,7 +144,11 @@ class ShortsShelf extends StatelessWidget {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(Icons.star, color: Colors.amber, size: 10),
+                                  const Icon(
+                                    Icons.star,
+                                    color: Colors.amber,
+                                    size: 10,
+                                  ),
                                   const SizedBox(width: 2),
                                   Text(
                                     item.score!,
@@ -171,7 +184,9 @@ class ShortsShelf extends StatelessWidget {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                item.episodes != null ? 'Ep ${item.episodes}' : item.provider.toUpperCase(),
+                                item.episodes != null
+                                    ? 'Ep ${item.episodes}'
+                                    : item.provider.toUpperCase(),
                                 style: const TextStyle(
                                   fontSize: 10,
                                   color: Colors.white70,

@@ -24,7 +24,8 @@ class YtFilterChips extends StatelessWidget {
         itemCount: categories.length,
         itemBuilder: (context, index) {
           final cat = categories[index];
-          final isSelected = cat.toLowerCase() == selectedCategory.toLowerCase();
+          final isSelected =
+              cat.toLowerCase() == selectedCategory.toLowerCase();
 
           return Container(
             margin: const EdgeInsets.only(right: 8),
@@ -33,21 +34,33 @@ class YtFilterChips extends StatelessWidget {
               onTap: () => onSelected(cat),
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
-                  color: isSelected ? AppTheme.ytChipSelected : AppTheme.ytChipBackground,
+                  color: isSelected
+                      ? AppTheme.ytChipSelected
+                      : AppTheme.ytChipBackground,
                   borderRadius: BorderRadius.circular(8),
                   border: isSelected
                       ? null
-                      : Border.all(color: AppTheme.ytBorder.withValues(alpha: 0.5), width: 0.5),
+                      : Border.all(
+                          color: AppTheme.ytBorder.withValues(alpha: 0.5),
+                          width: 0.5,
+                        ),
                 ),
                 child: Center(
                   child: Text(
                     cat,
                     style: TextStyle(
                       fontSize: 13,
-                      fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                      color: isSelected ? AppTheme.ytChipSelectedText : AppTheme.ytTextPrimary,
+                      fontWeight: isSelected
+                          ? FontWeight.bold
+                          : FontWeight.w500,
+                      color: isSelected
+                          ? AppTheme.ytChipSelectedText
+                          : AppTheme.ytTextPrimary,
                     ),
                   ),
                 ),

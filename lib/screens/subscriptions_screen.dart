@@ -9,10 +9,7 @@ import '../utils/image_helper.dart';
 class SubscriptionsScreen extends StatefulWidget {
   final VoidCallback? onExploreTap;
 
-  const SubscriptionsScreen({
-    super.key,
-    this.onExploreTap,
-  });
+  const SubscriptionsScreen({super.key, this.onExploreTap});
 
   @override
   State<SubscriptionsScreen> createState() => _SubscriptionsScreenState();
@@ -54,7 +51,11 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                   color: AppTheme.ytSurfaceElevated,
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(Icons.subscriptions_outlined, size: 64, color: AppTheme.ytRed),
+                child: const Icon(
+                  Icons.subscriptions_outlined,
+                  size: 64,
+                  color: AppTheme.ytRed,
+                ),
               ),
               const SizedBox(height: 20),
               const Text(
@@ -69,7 +70,11 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
               const Text(
                 'Ikuti anime favorit Anda untuk mendapatkan notifikasi episode terbaru dan akses cepat di sini.',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13, color: AppTheme.ytTextSecondary, height: 1.4),
+                style: TextStyle(
+                  fontSize: 13,
+                  color: AppTheme.ytTextSecondary,
+                  height: 1.4,
+                ),
               ),
               const SizedBox(height: 24),
               ElevatedButton.icon(
@@ -79,8 +84,13 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppTheme.ytRed,
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 20,
+                    vertical: 12,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                  ),
                 ),
               ),
             ],
@@ -95,7 +105,9 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
         Container(
           padding: const EdgeInsets.symmetric(vertical: 12),
           decoration: const BoxDecoration(
-            border: Border(bottom: BorderSide(color: AppTheme.ytBorder, width: 0.5)),
+            border: Border(
+              bottom: BorderSide(color: AppTheme.ytBorder, width: 0.5),
+            ),
           ),
           child: SizedBox(
             height: 88,
@@ -125,11 +137,20 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                             CircleAvatar(
                               radius: 28,
                               backgroundColor: AppTheme.ytSurfaceElevated,
-                              backgroundImage: item.poster.isNotEmpty ? CachedNetworkImageProvider(ImageHelper.getProxiedUrl(item.poster)) : null,
+                              backgroundImage: item.poster.isNotEmpty
+                                  ? CachedNetworkImageProvider(
+                                      ImageHelper.getProxiedUrl(item.poster),
+                                    )
+                                  : null,
                               child: item.poster.isEmpty
                                   ? Text(
-                                      item.title.isNotEmpty ? item.title[0] : 'A',
-                                      style: const TextStyle(color: AppTheme.ytRed, fontWeight: FontWeight.bold),
+                                      item.title.isNotEmpty
+                                          ? item.title[0]
+                                          : 'A',
+                                      style: const TextStyle(
+                                        color: AppTheme.ytRed,
+                                        fontWeight: FontWeight.bold,
+                                      ),
                                     )
                                   : null,
                             ),
@@ -142,7 +163,10 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                                 decoration: BoxDecoration(
                                   color: AppTheme.ytRed,
                                   shape: BoxShape.circle,
-                                  border: Border.all(color: AppTheme.ytBackground, width: 2),
+                                  border: Border.all(
+                                    color: AppTheme.ytBackground,
+                                    width: 2,
+                                  ),
                                 ),
                               ),
                             ),
@@ -154,7 +178,10 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 10, color: AppTheme.ytTextPrimary),
+                          style: const TextStyle(
+                            fontSize: 10,
+                            color: AppTheme.ytTextPrimary,
+                          ),
                         ),
                       ],
                     ),
@@ -173,11 +200,18 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
             children: [
               const Text(
                 'Anime yang Diikuti (Koleksi)',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppTheme.ytTextPrimary),
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                  color: AppTheme.ytTextPrimary,
+                ),
               ),
               Text(
                 '${subs.length} Seri',
-                style: const TextStyle(fontSize: 12, color: AppTheme.ytTextSecondary),
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppTheme.ytTextSecondary,
+                ),
               ),
             ],
           ),

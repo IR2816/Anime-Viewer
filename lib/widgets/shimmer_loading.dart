@@ -44,7 +44,11 @@ class YtVideoCardSkeleton extends StatelessWidget {
           // 16:9 Thumbnail skeleton
           const AspectRatio(
             aspectRatio: 16 / 9,
-            child: ShimmerSkeleton(width: double.infinity, height: double.infinity, borderRadius: 0),
+            child: ShimmerSkeleton(
+              width: double.infinity,
+              height: double.infinity,
+              borderRadius: 0,
+            ),
           ),
           const SizedBox(height: 12),
           Padding(
@@ -59,9 +63,17 @@ class YtVideoCardSkeleton extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const ShimmerSkeleton(width: double.infinity, height: 14, borderRadius: 4),
+                      const ShimmerSkeleton(
+                        width: double.infinity,
+                        height: 14,
+                        borderRadius: 4,
+                      ),
                       const SizedBox(height: 6),
-                      const ShimmerSkeleton(width: 180, height: 12, borderRadius: 4),
+                      const ShimmerSkeleton(
+                        width: 180,
+                        height: 12,
+                        borderRadius: 4,
+                      ),
                     ],
                   ),
                 ),
@@ -100,7 +112,11 @@ class ShortsShelfSkeleton extends StatelessWidget {
                 return Container(
                   width: 140,
                   margin: const EdgeInsets.only(right: 12),
-                  child: const ShimmerSkeleton(width: 140, height: 240, borderRadius: 12),
+                  child: const ShimmerSkeleton(
+                    width: 140,
+                    height: 240,
+                    borderRadius: 12,
+                  ),
                 );
               },
             ),

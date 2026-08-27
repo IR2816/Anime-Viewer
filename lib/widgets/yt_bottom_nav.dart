@@ -16,9 +16,7 @@ class YtBottomNav extends StatelessWidget {
     return Container(
       decoration: const BoxDecoration(
         color: AppTheme.ytBackground,
-        border: Border(
-          top: BorderSide(color: AppTheme.ytBorder, width: 0.5),
-        ),
+        border: Border(top: BorderSide(color: AppTheme.ytBorder, width: 0.5)),
       ),
       child: BottomNavigationBar(
         currentIndex: currentIndex,

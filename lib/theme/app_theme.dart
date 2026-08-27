@@ -9,7 +9,7 @@ class AppTheme {
   static const Color ytBorder = Color(0xFF383838);
   static const Color ytRed = Color(0xFFFF0000);
   static const Color ytRedDark = Color(0xFFCC0000);
-  
+
   static const Color ytTextPrimary = Color(0xFFF1F1F1);
   static const Color ytTextSecondary = Color(0xFFAAAAAA);
   static const Color ytTextTertiary = Color(0xFF717171);
@@ -34,34 +34,24 @@ class AppTheme {
         onSurface: ytTextPrimary,
         outline: ytBorder,
       ),
-      textTheme: GoogleFonts.robotoTextTheme(
-        ThemeData.dark().textTheme,
-      ).copyWith(
-        titleLarge: const TextStyle(
-          color: ytTextPrimary,
-          fontSize: 18,
-          fontWeight: FontWeight.bold,
-          letterSpacing: -0.2,
-        ),
-        titleMedium: const TextStyle(
-          color: ytTextPrimary,
-          fontSize: 15,
-          fontWeight: FontWeight.w600,
-          letterSpacing: -0.1,
-        ),
-        bodyLarge: const TextStyle(
-          color: ytTextPrimary,
-          fontSize: 14,
-        ),
-        bodyMedium: const TextStyle(
-          color: ytTextSecondary,
-          fontSize: 13,
-        ),
-        bodySmall: const TextStyle(
-          color: ytTextTertiary,
-          fontSize: 11,
-        ),
-      ),
+      textTheme: GoogleFonts.robotoTextTheme(ThemeData.dark().textTheme)
+          .copyWith(
+            titleLarge: const TextStyle(
+              color: ytTextPrimary,
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              letterSpacing: -0.2,
+            ),
+            titleMedium: const TextStyle(
+              color: ytTextPrimary,
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -0.1,
+            ),
+            bodyLarge: const TextStyle(color: ytTextPrimary, fontSize: 14),
+            bodyMedium: const TextStyle(color: ytTextSecondary, fontSize: 13),
+            bodySmall: const TextStyle(color: ytTextTertiary, fontSize: 11),
+          ),
       appBarTheme: const AppBarTheme(
         backgroundColor: ytBackground,
         elevation: 0,
@@ -79,7 +69,10 @@ class AppTheme {
         unselectedItemColor: ytTextSecondary,
         type: BottomNavigationBarType.fixed,
         elevation: 8,
-        selectedLabelStyle: TextStyle(fontSize: 10, fontWeight: FontWeight.w500),
+        selectedLabelStyle: TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w500,
+        ),
         unselectedLabelStyle: TextStyle(fontSize: 10),
       ),
       dividerTheme: const DividerThemeData(
@@ -90,15 +83,11 @@ class AppTheme {
       cardTheme: CardThemeData(
         color: ytSurface,
         elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: ytSurfaceElevated,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       ),
       bottomSheetTheme: const BottomSheetThemeData(
         backgroundColor: ytSurfaceElevated,
