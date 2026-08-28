@@ -31,8 +31,10 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   @override
   void initState() {
     super.initState();
-    _subscription = _api.downloadUpdates.listen(_handleDownloadUpdate);
-    _api.addListener(_scheduleLoad);
+    try {
+      _subscription = _api.downloadUpdates.listen(_handleDownloadUpdate);
+      _api.addListener(_scheduleLoad);
+    } catch (_) {}
     _load();
   }
 
@@ -96,6 +98,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
 
   Map<String, dynamic> _metadata(Task task) {
     try {
+      if (task.metaData.isEmpty) return {};
       return Map<String, dynamic>.from(json.decode(task.metaData) as Map);
     } catch (_) {
       return {};
@@ -109,7 +112,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     TaskStatus.notFound => 'File tidak ditemukan',
     TaskStatus.failed => 'Gagal',
     TaskStatus.canceled => 'Dibatalkan',
-    TaskStatus.waitingToRetry => 'Menunggu percobaan ulang',
+    TaskStatus.waitingToRetry => 'Menunggu retry',
     TaskStatus.paused => 'Dijeda',
   };
 
@@ -169,6 +172,27 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     await _load();
   }
 
+  Future<void> _runBulk(
+    Future<int> Function() action,
+    String successLabel,
+  ) async {
+    try {
+      final count = await action();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$count download $successLabel.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(AnimeApiService.readableError(error))),
+        );
+      }
+    }
+    await _load();
+  }
+
   Future<void> _clearProblemRecords() async {
     final records = _records
         .where(
@@ -182,9 +206,14 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('Bersihkan daftar bermasalah?'),
+        backgroundColor: AppTheme.ytSurfaceElevated,
+        title: const Text(
+          'Bersihkan daftar bermasalah?',
+          style: TextStyle(color: AppTheme.ytTextPrimary),
+        ),
         content: Text(
           '${records.length} record gagal, dibatalkan, atau tidak ditemukan akan dihapus dari daftar.',
+          style: const TextStyle(color: AppTheme.ytTextSecondary),
         ),
         actions: [
           TextButton(
@@ -192,6 +221,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
             child: const Text('Batal'),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.ytRed),
             onPressed: () => Navigator.pop(dialogContext, true),
             child: const Text('Bersihkan'),
           ),
@@ -211,9 +241,14 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
         final confirmed = await showDialog<bool>(
           context: context,
           builder: (dialogContext) => AlertDialog(
-            title: const Text('Hapus file download?'),
+            backgroundColor: AppTheme.ytSurfaceElevated,
+            title: const Text(
+              'Hapus file download?',
+              style: TextStyle(color: AppTheme.ytTextPrimary),
+            ),
             content: const Text(
               'File video akan dihapus permanen dari Download/AnimeTube.',
+              style: TextStyle(color: AppTheme.ytTextSecondary),
             ),
             actions: [
               TextButton(
@@ -221,6 +256,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                 child: const Text('Batal'),
               ),
               FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: AppTheme.ytRed),
                 onPressed: () => Navigator.pop(dialogContext, true),
                 child: const Text('Hapus'),
               ),
@@ -252,14 +288,122 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   }
 
   String _recordStatusLabel(TaskRecord record) {
-    if (record.status == TaskStatus.complete &&
-        _api.downloadPublicPath(record.task) == null) {
-      if (_api.isPublishingDownload(record.task)) return 'Memindahkan';
-      if (_api.downloadPublishError(record.task) != null) {
-        return 'Perlu dipindahkan';
+    try {
+      if (record.status == TaskStatus.complete &&
+          _api.downloadPublicPath(record.task) == null) {
+        if (_api.isPublishingDownload(record.task)) return 'Memindahkan';
+        if (_api.downloadPublishError(record.task) != null) {
+          return 'Perlu dipindahkan';
+        }
       }
+      return _status(record.status);
+    } catch (_) {
+      return 'Selesai';
     }
-    return _status(record.status);
+  }
+
+  Widget _buildAdmHeaderBar() {
+    final activeList = _records.where((r) => !r.status.isFinalState).toList();
+    final runningList = _records
+        .where((r) => r.status == TaskStatus.running)
+        .toList();
+    final pausedList = _records
+        .where((r) => r.status == TaskStatus.paused)
+        .toList();
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: const BoxDecoration(
+        color: AppTheme.ytSurfaceElevated,
+        border: Border(
+          bottom: BorderSide(color: AppTheme.ytBorder, width: 0.5),
+        ),
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: AppTheme.ytRed.withValues(alpha: 0.14),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  runningList.isNotEmpty
+                      ? Icons.downloading
+                      : Icons.download_done,
+                  color: AppTheme.ytRed,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      activeList.isEmpty
+                          ? 'Tidak Ada Unduhan Aktif'
+                          : '${activeList.length} Unduhan Aktif',
+                      style: const TextStyle(
+                        color: AppTheme.ytTextPrimary,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      runningList.isNotEmpty
+                          ? 'Mengunduh ${runningList.length} file • mesin lokal'
+                          : activeList.isNotEmpty
+                          ? 'Semua unduhan aktif sedang dijeda'
+                          : 'Siap mengunduh episode anime',
+                      style: const TextStyle(
+                        color: AppTheme.ytTextSecondary,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (activeList.isNotEmpty) ...[
+                if (runningList.isNotEmpty)
+                  IconButton(
+                    tooltip: 'Jeda Semua',
+                    style: IconButton.styleFrom(
+                      backgroundColor: AppTheme.ytChipBackground,
+                    ),
+                    onPressed: () =>
+                        _runBulk(_api.pauseAllDownloads, 'berhasil dijeda'),
+                    icon: const Icon(
+                      Icons.pause,
+                      color: Colors.orangeAccent,
+                      size: 20,
+                    ),
+                  )
+                else if (pausedList.isNotEmpty)
+                  IconButton(
+                    tooltip: 'Lanjutkan Semua',
+                    style: IconButton.styleFrom(
+                      backgroundColor: AppTheme.ytChipBackground,
+                    ),
+                    onPressed: () => _runBulk(
+                      _api.resumeAllDownloads,
+                      'berhasil dilanjutkan',
+                    ),
+                    icon: const Icon(
+                      Icons.play_arrow,
+                      color: Colors.greenAccent,
+                      size: 20,
+                    ),
+                  ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildOverview() {
@@ -277,21 +421,33 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
               record.status == TaskStatus.canceled,
         )
         .length;
+
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
       decoration: const BoxDecoration(
         color: AppTheme.ytBackground,
-        border: Border(bottom: BorderSide(color: AppTheme.ytBorder)),
+        border: Border(
+          bottom: BorderSide(color: AppTheme.ytBorder, width: 0.5),
+        ),
       ),
       child: Column(
         children: [
           TextField(
             controller: _searchController,
             onChanged: (value) => setState(() => _query = value),
+            style: const TextStyle(color: AppTheme.ytTextPrimary, fontSize: 13),
             decoration: InputDecoration(
               isDense: true,
               hintText: 'Cari judul, kualitas, atau provider',
-              prefixIcon: const Icon(Icons.search),
+              hintStyle: const TextStyle(
+                color: AppTheme.ytTextTertiary,
+                fontSize: 13,
+              ),
+              prefixIcon: const Icon(
+                Icons.search,
+                color: AppTheme.ytTextSecondary,
+                size: 20,
+              ),
               suffixIcon: _query.isEmpty
                   ? null
                   : IconButton(
@@ -300,25 +456,35 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                         _searchController.clear();
                         setState(() => _query = '');
                       },
-                      icon: const Icon(Icons.close),
+                      icon: const Icon(Icons.close, size: 18),
                     ),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
+              ),
+              filled: true,
+              fillColor: AppTheme.ytSurface,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: AppTheme.ytBorder),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: const BorderSide(color: AppTheme.ytBorder),
+              ),
             ),
           ),
           const SizedBox(height: 8),
           const Row(
             children: [
-              Icon(
-                Icons.folder_outlined,
-                size: 16,
-                color: AppTheme.ytTextTertiary,
-              ),
+              Icon(Icons.folder_outlined, size: 15, color: AppTheme.ytRed),
               SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  'Internal Storage/Download/AnimeTube',
+                  'Lokasi: Download/AnimeTube (Scoped Storage)',
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: AppTheme.ytTextTertiary,
+                    color: AppTheme.ytTextSecondary,
                     fontSize: 11,
                   ),
                 ),
@@ -327,7 +493,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
           ),
           const SizedBox(height: 10),
           SizedBox(
-            height: 34,
+            height: 36,
             child: ListView(
               scrollDirection: Axis.horizontal,
               children: [
@@ -391,8 +557,31 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
             tooltip: 'Kelola daftar',
             onSelected: (value) {
               if (value == 'clear_problems') _clearProblemRecords();
+              if (value == 'pause_all') {
+                _runBulk(_api.pauseAllDownloads, 'berhasil dijeda');
+              }
+              if (value == 'resume_all') {
+                _runBulk(_api.resumeAllDownloads, 'berhasil dilanjutkan');
+              }
             },
             itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'pause_all',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.pause),
+                  title: Text('Jeda semua unduhan'),
+                ),
+              ),
+              PopupMenuItem(
+                value: 'resume_all',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.play_arrow),
+                  title: Text('Lanjutkan semua unduhan'),
+                ),
+              ),
+              PopupMenuDivider(),
               PopupMenuItem(
                 value: 'clear_problems',
                 child: ListTile(
@@ -411,10 +600,29 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
           ? Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
-                child: Text(
-                  _error!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: AppTheme.ytTextSecondary),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.error_outline,
+                      size: 48,
+                      color: Colors.redAccent,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      _error!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: AppTheme.ytTextSecondary),
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: _load,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppTheme.ytRed,
+                      ),
+                      child: const Text('Coba Lagi'),
+                    ),
+                  ],
                 ),
               ),
             )
@@ -426,23 +634,27 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      Icons.download_done_outlined,
-                      size: 54,
+                      Icons.downloading,
+                      size: 64,
                       color: AppTheme.ytTextTertiary,
                     ),
-                    SizedBox(height: 12),
+                    SizedBox(height: 16),
                     Text(
-                      'Belum ada download',
+                      'Belum ada unduhan di Download Manager',
                       style: TextStyle(
                         color: AppTheme.ytTextPrimary,
                         fontWeight: FontWeight.bold,
+                        fontSize: 16,
                       ),
                     ),
-                    SizedBox(height: 6),
+                    SizedBox(height: 8),
                     Text(
-                      'Pilih Unduh pada halaman episode lalu pilih Download di aplikasi.',
+                      'Pilih Unduh pada halaman episode lalu pilih server download di aplikasi.',
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: AppTheme.ytTextSecondary),
+                      style: TextStyle(
+                        color: AppTheme.ytTextSecondary,
+                        height: 1.4,
+                      ),
                     ),
                   ],
                 ),
@@ -450,6 +662,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
             )
           : Column(
               children: [
+                _buildAdmHeaderBar(),
                 _buildOverview(),
                 Expanded(
                   child: Builder(
@@ -474,47 +687,65 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                           itemCount: records.length,
                           separatorBuilder: (_, _) => const SizedBox(height: 8),
                           itemBuilder: (_, index) {
-                            final record = records[index];
-                            final task = record.task;
-                            return _DownloadCard(
-                              record: record,
-                              metadata: _metadata(task),
-                              statusLabel: _recordStatusLabel(record),
-                              statusColor:
-                                  record.status == TaskStatus.complete &&
-                                      _api.downloadPublicPath(task) == null
-                                  ? Colors.orangeAccent
-                                  : _statusColor(record.status),
-                              publicPath: _api.downloadPublicPath(task),
-                              publishError: _api.downloadPublishError(task),
-                              isPublishing: _api.isPublishingDownload(task),
-                              liveProgress: _liveProgress[task.taskId],
-                              onOpen: () => _run(
-                                () => _api.openDownload(task),
-                                'File belum dapat dibuka.',
-                              ),
-                              onPause: () => _run(
-                                () => _api.pauseDownload(task),
-                                'Server tidak mendukung pause.',
-                              ),
-                              onResume: () => _run(
-                                () => _api.resumeDownload(task),
-                                'Download tidak dapat dilanjutkan.',
-                              ),
-                              onRetry: () => _run(
-                                () => _api.retryDownload(task),
-                                'Download gagal dimulai ulang.',
-                              ),
-                              onPublish: () => _run(
-                                () => _api.publishDownload(task),
-                                'File belum dapat dipindahkan ke folder Download.',
-                              ),
-                              onCancel: () => _run(
-                                () => _api.cancelDownload(task),
-                                'Download tidak dapat dibatalkan.',
-                              ),
-                              onRemove: () => _removeRecord(record),
-                            );
+                            try {
+                              final record = records[index];
+                              final task = record.task;
+                              return _DownloadCard(
+                                key: ValueKey(task.taskId),
+                                record: record,
+                                metadata: _metadata(task),
+                                statusLabel: _recordStatusLabel(record),
+                                statusColor:
+                                    record.status == TaskStatus.complete &&
+                                        _api.downloadPublicPath(task) == null
+                                    ? Colors.orangeAccent
+                                    : _statusColor(record.status),
+                                publicPath: _api.downloadPublicPath(task),
+                                publishError: _api.downloadPublishError(task),
+                                isPublishing: _api.isPublishingDownload(task),
+                                liveProgress: _liveProgress[task.taskId],
+                                onOpen: () => _run(
+                                  () => _api.openDownload(task),
+                                  'File belum dapat dibuka.',
+                                ),
+                                onPause: () => _run(
+                                  () => _api.pauseDownload(task),
+                                  'Server tidak mendukung pause.',
+                                ),
+                                onResume: () => _run(
+                                  () => _api.resumeDownload(task),
+                                  'Download tidak dapat dilanjutkan.',
+                                ),
+                                onRetry: () => _run(
+                                  () => _api.retryDownload(task),
+                                  'Download gagal dimulai ulang.',
+                                ),
+                                onPublish: () => _run(
+                                  () => _api.publishDownload(task),
+                                  'File belum dapat dipindahkan ke folder Download.',
+                                ),
+                                onCancel: () => _run(
+                                  () => _api.cancelDownload(task),
+                                  'Download tidak dapat dibatalkan.',
+                                ),
+                                onRemove: () => _removeRecord(record),
+                              );
+                            } catch (_) {
+                              return Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: AppTheme.ytSurfaceElevated,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Text(
+                                  'Data unduhan ini bermasalah atau tidak lengkap.',
+                                  style: TextStyle(
+                                    color: AppTheme.ytTextSecondary,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              );
+                            }
                           },
                         ),
                       );
@@ -547,10 +778,16 @@ class _FilterChip extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(right: 8),
       child: ChoiceChip(
-        label: Text('$label  $count'),
+        label: Text('$label ($count)'),
         selected: selected,
         onSelected: (_) => onSelected(),
         visualDensity: VisualDensity.compact,
+        selectedColor: AppTheme.ytRed,
+        labelStyle: TextStyle(
+          color: selected ? Colors.white : AppTheme.ytTextPrimary,
+          fontSize: 12,
+          fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+        ),
       ),
     );
   }
@@ -574,6 +811,7 @@ class _DownloadCard extends StatelessWidget {
   final VoidCallback onRemove;
 
   const _DownloadCard({
+    super.key,
     required this.record,
     required this.metadata,
     required this.statusLabel,
@@ -622,9 +860,16 @@ class _DownloadCard extends StatelessWidget {
     if (exception is TaskFileSystemException) {
       return 'Penyimpanan tidak cukup atau file tidak dapat dibuat.';
     }
-    return exception.description.isEmpty
-        ? 'Download gagal tanpa detail dari sistem.'
-        : exception.description;
+    final desc = exception.description;
+    return desc.isEmpty ? 'Download gagal tanpa detail dari sistem.' : desc;
+  }
+
+  String _getFileExtension(String filename) {
+    final dot = filename.lastIndexOf('.');
+    if (dot > 0 && dot < filename.length - 1) {
+      return filename.substring(dot + 1).toUpperCase();
+    }
+    return 'MP4';
   }
 
   @override
@@ -651,20 +896,49 @@ class _DownloadCard extends StatelessWidget {
         'sisa ${liveProgress!.timeRemainingAsString}',
     ];
     final errorText = _errorText();
+    final ext = _getFileExtension(task.filename);
+
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppTheme.ytSurfaceElevated,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppTheme.ytBorder),
+        border: Border.all(color: AppTheme.ytBorder, width: 0.5),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.video_file_outlined, color: AppTheme.ytRed),
-              const SizedBox(width: 10),
+              // ADM Style Format Badge
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: record.status == TaskStatus.complete
+                      ? Colors.green.withValues(alpha: 0.16)
+                      : record.status == TaskStatus.running
+                      ? AppTheme.ytRed.withValues(alpha: 0.16)
+                      : AppTheme.ytChipBackground,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: statusColor.withValues(alpha: 0.4),
+                    width: 0.8,
+                  ),
+                ),
+                child: Center(
+                  child: Text(
+                    ext,
+                    style: TextStyle(
+                      color: statusColor,
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -676,8 +950,10 @@ class _DownloadCard extends StatelessWidget {
                       style: const TextStyle(
                         color: AppTheme.ytTextPrimary,
                         fontWeight: FontWeight.bold,
+                        fontSize: 13,
                       ),
                     ),
+                    const SizedBox(height: 2),
                     Text(
                       '$quality${provider.isEmpty ? '' : ' • $provider'}'
                       ' • ${_formatCreatedAt(task.creationTime)}',
@@ -690,13 +966,14 @@ class _DownloadCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 8),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 112),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(6),
+                ),
                 child: Text(
                   statusLabel,
-                  maxLines: 2,
-                  textAlign: TextAlign.right,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: statusColor,
                     fontSize: 11,
@@ -711,6 +988,8 @@ class _DownloadCard extends StatelessWidget {
             value: record.status == TaskStatus.enqueued ? null : progress,
             color: statusColor,
             backgroundColor: AppTheme.ytBackground,
+            minHeight: 5,
+            borderRadius: BorderRadius.circular(3),
           ),
           const SizedBox(height: 6),
           Row(
@@ -721,8 +1000,8 @@ class _DownloadCard extends StatelessWidget {
                       ? publicPath == null
                             ? isPublishing
                                   ? 'Memindahkan ke Download/AnimeTube…'
-                                  : 'File masih berada di penyimpanan privat'
-                            : 'Download/AnimeTube • file siap dibuka'
+                                  : 'File siap di penyimpanan privat'
+                            : 'Folder: Download/AnimeTube'
                       : transferParts.isEmpty
                       ? '${(progress * 100).round()}%'
                       : '${(progress * 100).round()}% • ${transferParts.join(' • ')}',
@@ -730,7 +1009,7 @@ class _DownloadCard extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: AppTheme.ytTextTertiary,
-                    fontSize: 10,
+                    fontSize: 11,
                   ),
                 ),
               ),
@@ -742,8 +1021,12 @@ class _DownloadCard extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: Colors.redAccent.withValues(alpha: 0.08),
+                color: Colors.redAccent.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: Colors.redAccent.withValues(alpha: 0.3),
+                  width: 0.5,
+                ),
               ),
               child: Text(
                 errorText,
@@ -763,53 +1046,104 @@ class _DownloadCard extends StatelessWidget {
             runSpacing: 2,
             children: [
               if (record.status == TaskStatus.complete)
-                TextButton.icon(
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.green,
+                    visualDensity: VisualDensity.compact,
+                  ),
                   onPressed: onOpen,
-                  icon: const Icon(Icons.play_arrow),
-                  label: const Text('Buka'),
+                  icon: const Icon(Icons.play_arrow, size: 16),
+                  label: const Text(
+                    'Buka / Putar',
+                    style: TextStyle(fontSize: 12),
+                  ),
                 ),
               if (record.status == TaskStatus.running)
-                TextButton.icon(
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
                   onPressed: onPause,
-                  icon: const Icon(Icons.pause),
-                  label: const Text('Jeda'),
+                  icon: const Icon(Icons.pause, size: 16),
+                  label: const Text('Jeda', style: TextStyle(fontSize: 12)),
                 ),
               if (record.status == TaskStatus.paused)
-                TextButton.icon(
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: Colors.orange,
+                    visualDensity: VisualDensity.compact,
+                  ),
                   onPressed: onResume,
-                  icon: const Icon(Icons.play_arrow),
-                  label: const Text('Lanjutkan'),
+                  icon: const Icon(Icons.play_arrow, size: 16),
+                  label: const Text(
+                    'Lanjutkan',
+                    style: TextStyle(fontSize: 12),
+                  ),
                 ),
               if (record.status == TaskStatus.failed ||
                   record.status == TaskStatus.notFound)
-                TextButton.icon(
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppTheme.ytRed,
+                    visualDensity: VisualDensity.compact,
+                  ),
                   onPressed: onRetry,
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Coba lagi'),
+                  icon: const Icon(Icons.refresh, size: 16),
+                  label: const Text(
+                    'Coba lagi',
+                    style: TextStyle(fontSize: 12),
+                  ),
                 ),
               if (record.status == TaskStatus.complete &&
                   publicPath == null &&
                   !isPublishing)
-                TextButton.icon(
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
                   onPressed: onPublish,
-                  icon: const Icon(Icons.drive_file_move_outline),
-                  label: const Text('Pindahkan'),
+                  icon: const Icon(Icons.drive_file_move_outline, size: 16),
+                  label: const Text(
+                    'Pindahkan',
+                    style: TextStyle(fontSize: 12),
+                  ),
                 ),
               if (!record.status.isFinalState ||
                   record.status == TaskStatus.paused)
                 TextButton.icon(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
                   onPressed: onCancel,
-                  icon: const Icon(Icons.close),
-                  label: const Text('Batal'),
+                  icon: const Icon(
+                    Icons.close,
+                    size: 16,
+                    color: AppTheme.ytTextSecondary,
+                  ),
+                  label: const Text(
+                    'Batal',
+                    style: TextStyle(
+                      color: AppTheme.ytTextSecondary,
+                      fontSize: 12,
+                    ),
+                  ),
                 ),
               if (record.status.isFinalState)
                 TextButton.icon(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
                   onPressed: onRemove,
-                  icon: const Icon(Icons.delete_outline),
+                  icon: const Icon(
+                    Icons.delete_outline,
+                    size: 16,
+                    color: AppTheme.ytRed,
+                  ),
                   label: Text(
                     record.status == TaskStatus.complete
                         ? 'Hapus file'
                         : 'Hapus daftar',
+                    style: const TextStyle(color: AppTheme.ytRed, fontSize: 12),
                   ),
                 ),
             ],

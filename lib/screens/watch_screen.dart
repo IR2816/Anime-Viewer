@@ -389,60 +389,242 @@ class _WatchScreenState extends State<WatchScreen> {
     String quality,
     StreamServer server,
   ) async {
+    final title = _streamData?.title ?? widget.animeTitle;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        backgroundColor: AppTheme.ytSurfaceElevated,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.downloading, color: AppTheme.ytRed),
+            SizedBox(width: 10),
+            Text(
+              'Konfirmasi Download AnimeTube',
+              style: TextStyle(
+                color: AppTheme.ytTextPrimary,
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: AppTheme.ytTextPrimary,
+                fontWeight: FontWeight.bold,
+                fontSize: 14,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: AppTheme.ytBackground,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppTheme.ytBorder, width: 0.5),
+              ),
+              child: Column(
+                children: [
+                  _buildAdmInfoRow(
+                    'Kualitas & Server',
+                    '$quality • ${server.title}',
+                  ),
+                  const SizedBox(height: 6),
+                  _buildAdmInfoRow(
+                    'Sumber Provider',
+                    widget.provider.toUpperCase(),
+                  ),
+                  const SizedBox(height: 6),
+                  _buildAdmInfoRow('Lokasi Simpan', 'Download/AnimeTube'),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.ytRed),
+            onPressed: () => Navigator.pop(dialogCtx, true),
+            icon: const Icon(Icons.download, size: 18),
+            label: const Text('Mulai Download'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true || !mounted) return;
+
+    // Close download sheet if open
     Navigator.pop(context);
-    final downloadUrl = await _resolveDownloadUrl(server);
-    if (downloadUrl == null || downloadUrl.isEmpty) {
-      if (mounted) {
+
+    var loadingOpen = true;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const AlertDialog(
+        backgroundColor: AppTheme.ytSurfaceElevated,
+        content: Row(
+          children: [
+            CircularProgressIndicator(color: AppTheme.ytRed),
+            SizedBox(width: 16),
+            Expanded(
+              child: Text(
+                'Menyiapkan tautan dan antrean AnimeTube…',
+                style: TextStyle(color: AppTheme.ytTextPrimary),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    try {
+      final downloadUrl = await _resolveDownloadUrl(server);
+      if (!mounted) return;
+      Navigator.pop(context);
+      loadingOpen = false;
+
+      if (downloadUrl == null || downloadUrl.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Tautan download tidak tersedia.')),
         );
+        return;
       }
-      return;
-    }
-    try {
+
       final enqueued = await _apiService.enqueueMediaDownload(
         url: downloadUrl,
-        title: _streamData?.title ?? widget.animeTitle,
+        title: title,
         quality: quality,
         provider: widget.provider,
         episodeId: widget.episodeSlug,
       );
+
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            enqueued
-                ? 'Download ditambahkan ke antrean aplikasi.'
-                : 'Download belum dapat dimulai.',
-          ),
-          action: enqueued
-              ? SnackBarAction(
-                  label: 'LIHAT',
-                  onPressed: () => Navigator.push(
+
+      if (enqueued) {
+        showDialog(
+          context: context,
+          builder: (successCtx) => AlertDialog(
+            backgroundColor: AppTheme.ytSurfaceElevated,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+            title: const Row(
+              children: [
+                Icon(Icons.check_circle, color: Colors.greenAccent, size: 24),
+                SizedBox(width: 10),
+                Text(
+                  'Unduhan Dimulai!',
+                  style: TextStyle(
+                    color: AppTheme.ytTextPrimary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            content: Text(
+              '$title ($quality) telah masuk ke antrean Download Manager.',
+              style: const TextStyle(
+                color: AppTheme.ytTextSecondary,
+                fontSize: 13,
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(successCtx),
+                child: const Text('Tutup'),
+              ),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: AppTheme.ytRed),
+                onPressed: () {
+                  Navigator.pop(successCtx);
+                  Navigator.push(
                     context,
                     MaterialPageRoute(builder: (_) => const DownloadsScreen()),
-                  ),
-                )
-              : null,
-        ),
-      );
+                  );
+                },
+                icon: const Icon(Icons.downloading, size: 18),
+                label: const Text('Buka Download Manager'),
+              ),
+            ],
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Download belum dapat dimulai.')),
+        );
+      }
     } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AnimeApiService.readableError(error))),
-      );
+      if (mounted) {
+        if (loadingOpen) Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(AnimeApiService.readableError(error))),
+        );
+      }
     }
   }
 
-  Future<void> _openDownloadInAppBrowser(StreamServer server) async {
+  Widget _buildAdmInfoRow(String label, String value) {
+    return Row(
+      children: [
+        SizedBox(
+          width: 112,
+          child: Text(
+            label,
+            style: const TextStyle(
+              color: AppTheme.ytTextTertiary,
+              fontSize: 11,
+            ),
+          ),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            maxLines: 2,
+            textAlign: TextAlign.right,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: AppTheme.ytTextPrimary,
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _openDownloadInAppBrowser(
+    StreamServer server, {
+    String quality = 'Video',
+  }) async {
     Navigator.pop(context);
     final url = await _resolveDownloadUrl(server);
     if (!mounted || url == null || url.isEmpty) return;
+    final animeTitle = _streamData?.title ?? widget.animeTitle;
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) =>
-            InAppBrowserScreen(url: url, title: 'Download • ${server.title}'),
+        builder: (_) => InAppBrowserScreen(
+          url: url,
+          title: animeTitle,
+          quality: quality,
+          provider: widget.provider,
+          episodeId: widget.episodeSlug,
+        ),
       ),
     );
   }
@@ -510,7 +692,7 @@ class _WatchScreenState extends State<WatchScreen> {
                 const Padding(
                   padding: EdgeInsets.symmetric(horizontal: 16),
                   child: Text(
-                    'Ketuk server untuk mengunduh di aplikasi. Menu di kanan menyediakan browser atau salin tautan untuk ADM.',
+                    'Ketuk server untuk membuka browser in-app dan melewati halaman file host. Tautan file dapat dikirim ke AnimeTube atau disalin untuk ADM.',
                     style: TextStyle(
                       fontSize: 12,
                       color: AppTheme.ytTextSecondary,
@@ -554,7 +736,7 @@ class _WatchScreenState extends State<WatchScreen> {
                                 ),
                               ),
                               subtitle: const Text(
-                                'Download di aplikasi • background',
+                                'Browser in-app • tangkap tautan download',
                                 style: TextStyle(
                                   color: AppTheme.ytTextTertiary,
                                   fontSize: 11,
@@ -564,7 +746,12 @@ class _WatchScreenState extends State<WatchScreen> {
                                 tooltip: 'Opsi lainnya',
                                 onSelected: (action) {
                                   if (action == 'in_app') {
-                                    _openDownloadInAppBrowser(server);
+                                    _openDownloadInAppBrowser(
+                                      server,
+                                      quality: quality,
+                                    );
+                                  } else if (action == 'direct') {
+                                    _enqueueInAppDownload(quality, server);
                                   } else {
                                     _handleDownload(
                                       server,
@@ -578,17 +765,25 @@ class _WatchScreenState extends State<WatchScreen> {
                                     child: Text('Browser in-app + Ad Shield'),
                                   ),
                                   PopupMenuItem(
+                                    value: 'direct',
+                                    child: Text(
+                                      'Download Langsung (Direct MP4)',
+                                    ),
+                                  ),
+                                  PopupMenuItem(
                                     value: 'browser',
-                                    child: Text('Buka di browser'),
+                                    child: Text('Buka di browser eksternal'),
                                   ),
                                   PopupMenuItem(
                                     value: 'copy',
-                                    child: Text('Salin untuk ADM'),
+                                    child: Text('Salin link'),
                                   ),
                                 ],
                               ),
-                              onTap: () =>
-                                  _enqueueInAppDownload(quality, server),
+                              onTap: () => _openDownloadInAppBrowser(
+                                server,
+                                quality: quality,
+                              ),
                             );
                           },
                         ),

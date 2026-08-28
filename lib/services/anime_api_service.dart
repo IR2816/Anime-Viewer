@@ -325,6 +325,7 @@ class AnimeApiService extends ChangeNotifier {
     required String quality,
     required String provider,
     required String episodeId,
+    String? referer,
   }) async {
     if (kIsWeb) {
       throw const AnimeApiException(
@@ -409,6 +410,7 @@ class AnimeApiService extends ChangeNotifier {
       final safeQuality = quality.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '');
       final filename =
           '${safeTitle.isEmpty ? 'AnimeTube' : safeTitle}_${safeQuality.isEmpty ? 'video' : safeQuality}_${DateTime.now().millisecondsSinceEpoch}$extension';
+      final refererUri = referer == null ? null : Uri.tryParse(referer);
       final task = DownloadTask(
         url: url,
         filename: filename,
@@ -425,7 +427,12 @@ class AnimeApiService extends ChangeNotifier {
           'provider': provider,
           'episodeId': episodeId,
         }),
-        headers: const {'User-Agent': 'Mozilla/5.0 (AnimeTube/1.0)'},
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (AnimeTube/1.0)',
+          if (refererUri != null &&
+              const {'http', 'https'}.contains(refererUri.scheme))
+            'Referer': refererUri.toString(),
+        },
       );
       return FileDownloader().enqueue(task);
     } finally {
@@ -439,6 +446,40 @@ class AnimeApiService extends ChangeNotifier {
   Future<bool> resumeDownload(Task task) => task is DownloadTask
       ? FileDownloader().resume(task)
       : Future.value(false);
+
+  Future<int> pauseAllDownloads() async {
+    await initializeDownloads();
+    final records = await FileDownloader().database.allRecords(
+      group: downloadGroup,
+    );
+    var paused = 0;
+    for (final record in records) {
+      if ((record.status == TaskStatus.running ||
+              record.status == TaskStatus.enqueued) &&
+          record.task is DownloadTask) {
+        if (await FileDownloader().pause(record.task as DownloadTask)) {
+          paused++;
+        }
+      }
+    }
+    return paused;
+  }
+
+  Future<int> resumeAllDownloads() async {
+    await initializeDownloads();
+    final records = await FileDownloader().database.allRecords(
+      group: downloadGroup,
+    );
+    var resumed = 0;
+    for (final record in records) {
+      if (record.status == TaskStatus.paused && record.task is DownloadTask) {
+        if (await FileDownloader().resume(record.task as DownloadTask)) {
+          resumed++;
+        }
+      }
+    }
+    return resumed;
+  }
 
   Future<bool> retryDownload(Task task) async {
     if (task is! DownloadTask) return false;

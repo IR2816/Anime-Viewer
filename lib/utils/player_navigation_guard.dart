@@ -49,6 +49,35 @@ abstract final class PlayerNavigationGuard {
     return a == b || a.endsWith('.$b') || b.endsWith('.$a');
   }
 
+  static bool isDownloadCandidate(Uri uri) {
+    if (uri.scheme != 'http' && uri.scheme != 'https') return false;
+    final path = uri.path.toLowerCase();
+    final query = uri.query.toLowerCase();
+    const extensions = {
+      '.mp4',
+      '.mkv',
+      '.avi',
+      '.webm',
+      '.zip',
+      '.rar',
+      '.7z',
+      '.flv',
+      '.mov',
+      '.3gp',
+    };
+    if (extensions.any(path.endsWith)) return true;
+    if (query.contains('export=download') ||
+        query.contains('confirm=') ||
+        query.contains('dl=1') ||
+        query.contains('download=1') ||
+        query.contains('response-content-disposition')) {
+      return true;
+    }
+    final host = uri.host.toLowerCase();
+    return host.endsWith('usercontent.google.com') ||
+        (host.endsWith('drive.google.com') && path.contains('/uc'));
+  }
+
   static String get hardeningScript => r'''
 (() => {
   if (window.__animeTubeAdShieldInstalled) return;
@@ -101,6 +130,154 @@ abstract final class PlayerNavigationGuard {
     for (const mutation of mutations) {
       for (const node of mutation.addedNodes) {
         if (node.nodeType === 1) clean(node);
+      }
+    }
+  }).observe(document.documentElement, { childList: true, subtree: true });
+})();
+''';
+
+  /// Ad shield untuk browser download. Berbeda dari player, script ini
+  /// mempertahankan navigasi lintas host dan mengubah target=_blank menjadi
+  /// navigasi tab yang sama agar alur file host tidak menjadi tombol mati.
+  static String get browserHardeningScript => r'''
+(() => {
+  if (window.__animeTubeDownloadBrowserInstalled) return;
+  window.__animeTubeDownloadBrowserInstalled = true;
+
+  const blockedHosts = [
+    'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
+    'adservice.google.com', 'popads.net', 'popcash.net',
+    'propellerads.com', 'adsterra.com', 'onclicka.com', 'onclickalgo.com',
+    'exoclick.com', 'exosrv.com', 'trafficjunky.net', 'juicyads.com',
+    'clickadu.com', 'hilltopads.net', 'monetag.com'
+  ];
+  const downloadWords = /download|unduh|direct|get\s*link|generate|tetap\s*download|download\s*anyway/i;
+  const downloadUrl = /\.(mp4|mkv|avi|webm|flv|mov|3gp|zip|rar|7z)(\?|#|$)|export=download|confirm=|[?&](dl|download)=1|response-content-disposition|drive\.google\.com\/uc|usercontent\.google\.com/i;
+  const sent = new Map();
+
+  const absoluteUrl = (value) => {
+    try {
+      const parsed = new URL(value, location.href);
+      return /^https?:$/.test(parsed.protocol) ? parsed.href : null;
+    } catch (_) {
+      return null;
+    }
+  };
+  const isBlocked = (value) => {
+    const full = absoluteUrl(value);
+    if (!full) return false;
+    const host = new URL(full).hostname.toLowerCase();
+    return blockedHosts.some((entry) => host === entry || host.endsWith('.' + entry));
+  };
+  const notifyDownload = (value) => {
+    const full = absoluteUrl(value);
+    if (!full || isBlocked(full) || !window.AdmDownloadChannel) return;
+    const now = Date.now();
+    const previous = sent.get(full) || 0;
+    if (now - previous < 1200) return;
+    sent.set(full, now);
+    window.AdmDownloadChannel.postMessage(full);
+  };
+  const isCandidate = (url, text = '') =>
+    Boolean(absoluteUrl(url)) && (downloadUrl.test(url) || downloadWords.test(text));
+  const formUrl = (form) => {
+    let action = form.action;
+    if ((form.method || 'get').toLowerCase() !== 'get') return action;
+    try {
+      const target = new URL(action, location.href);
+      for (const [key, value] of new FormData(form).entries()) {
+        target.searchParams.set(key, value.toString());
+      }
+      return target.href;
+    } catch (_) {
+      return action;
+    }
+  };
+  const clean = (root = document) => {
+    if (root.matches && root.matches('iframe[src], script[src]') && isBlocked(root.src)) {
+      root.remove();
+      return;
+    }
+    root.querySelectorAll('iframe[src], script[src]').forEach((node) => {
+      if (isBlocked(node.src)) node.remove();
+    });
+    root.querySelectorAll('.adsbygoogle, [id^="google_ads_"], [id^="div-gpt-ad"]').forEach(
+      (node) => node.remove()
+    );
+  };
+
+  document.addEventListener('click', (event) => {
+    const element = event.target instanceof Element ? event.target : null;
+    if (!element) return;
+    const anchor = element.closest('a[href]');
+    if (anchor) {
+      const href = absoluteUrl(anchor.getAttribute('href') || anchor.href);
+      if (href && isBlocked(href)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
+      if (href && isCandidate(href, anchor.textContent || '')) notifyDownload(href);
+      if (anchor.target === '_blank') anchor.target = '_self';
+    }
+
+    const control = element.closest(
+      'button, input[type="submit"], input[type="button"], #uc-download-link, [data-download-url], [data-href], [id*="download"], [class*="download"]'
+    );
+    if (!control) return;
+    const text = control.textContent || control.value || '';
+    const candidates = [
+      control.getAttribute('data-download-url'),
+      control.getAttribute('data-href'),
+      control.getAttribute('href'),
+      control.form && formUrl(control.form)
+    ];
+    const onclick = control.getAttribute('onclick') || '';
+    const inlineUrl = onclick.match(/https?:\/\/[^\s'"<>]+/i);
+    if (inlineUrl) candidates.push(inlineUrl[0]);
+    for (const candidate of candidates) {
+      if (candidate && isCandidate(candidate, text)) notifyDownload(candidate);
+    }
+  }, true);
+
+  document.addEventListener('submit', (event) => {
+    const form = event.target instanceof HTMLFormElement ? event.target : null;
+    if (!form) return;
+    if (isBlocked(form.action)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
+    if (form.target === '_blank') form.target = '_self';
+    const action = formUrl(form);
+    if (isCandidate(action, form.textContent || '')) notifyDownload(action);
+  }, true);
+
+  window.open = function(value) {
+    const full = absoluteUrl(value);
+    if (!full || isBlocked(full)) return null;
+    if (isCandidate(full)) notifyDownload(full);
+    location.assign(full);
+    return window;
+  };
+
+  document.querySelectorAll('a[target="_blank"]').forEach((anchor) => {
+    if (!isBlocked(anchor.href)) anchor.target = '_self';
+  });
+  clean();
+  new MutationObserver((mutations) => {
+    for (const mutation of mutations) {
+      for (const node of mutation.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        clean(node);
+        if (node.matches && node.matches('a[target="_blank"]') && !isBlocked(node.href)) {
+          node.target = '_self';
+        }
+        if (node.querySelectorAll) {
+          node.querySelectorAll('a[target="_blank"]').forEach((anchor) => {
+            if (!isBlocked(anchor.href)) anchor.target = '_self';
+          });
+        }
       }
     }
   }).observe(document.documentElement, { childList: true, subtree: true });

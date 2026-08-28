@@ -57,5 +57,34 @@ void main() {
         isTrue,
       );
     });
+
+    test('mendeteksi URL file dan konfirmasi Google Drive', () {
+      expect(
+        PlayerNavigationGuard.isDownloadCandidate(
+          Uri.parse('https://files.example.test/anime-01.mkv'),
+        ),
+        isTrue,
+      );
+      expect(
+        PlayerNavigationGuard.isDownloadCandidate(
+          Uri.parse('https://drive.google.com/uc?id=abc&confirm=t'),
+        ),
+        isTrue,
+      );
+      expect(
+        PlayerNavigationGuard.isDownloadCandidate(
+          Uri.parse('https://files.example.test/landing'),
+        ),
+        isFalse,
+      );
+    });
+
+    test('browser download memakai channel tanpa mematikan window.open', () {
+      final script = PlayerNavigationGuard.browserHardeningScript;
+      expect(script, contains('AdmDownloadChannel'));
+      expect(script, contains('#uc-download-link'));
+      expect(script, contains("anchor.target = '_self'"));
+      expect(script, isNot(contains('window.open = () => null')));
+    });
   });
 }

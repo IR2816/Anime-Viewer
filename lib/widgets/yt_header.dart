@@ -3,6 +3,7 @@ import '../models/anime_provider.dart';
 import '../theme/app_theme.dart';
 import '../services/storage_service.dart';
 import '../screens/search_screen.dart';
+import '../screens/downloads_screen.dart';
 import 'provider_picker_sheet.dart';
 
 class YtHeader extends StatelessWidget implements PreferredSizeWidget {
@@ -55,29 +56,33 @@ class YtHeader extends StatelessWidget implements PreferredSizeWidget {
             ),
           ),
           const SizedBox(width: 10),
-          const Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'AnimeTube',
-                style: TextStyle(
-                  color: AppTheme.ytTextPrimary,
-                  fontWeight: FontWeight.w900,
-                  fontSize: 18,
-                  letterSpacing: -0.6,
+          const Flexible(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'AnimeTube',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: AppTheme.ytTextPrimary,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 18,
+                    letterSpacing: -0.6,
+                  ),
                 ),
-              ),
-              Text(
-                'ANIME  •  DONGHUA',
-                style: TextStyle(
-                  color: AppTheme.ytTextTertiary,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 7,
-                  letterSpacing: 1.35,
+                Text(
+                  'ANIME  •  DONGHUA',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: AppTheme.ytTextTertiary,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 7,
+                    letterSpacing: 1.35,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           if (!isCompact) ...[
             const SizedBox(width: 8),
@@ -154,6 +159,28 @@ class YtHeader extends StatelessWidget implements PreferredSizeWidget {
               ),
             ),
           ),
+        IconButton(
+          icon: Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: AppTheme.ytSurfaceElevated,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(
+              Icons.downloading_rounded,
+              size: 21,
+              color: AppTheme.ytRed,
+            ),
+          ),
+          tooltip: 'Download Manager',
+          onPressed: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const DownloadsScreen()),
+            );
+          },
+        ),
         IconButton(
           icon: Container(
             width: 38,
