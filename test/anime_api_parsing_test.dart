@@ -105,7 +105,11 @@ void main() {
         expect(AnimeProviders.isSelectable('nekopoi'), isTrue);
         expect(AnimeProviders.byId('nekopoi').ageRestricted, isTrue);
         expect(AnimeProviders.byId('donghua').supportsHomePagination, isTrue);
-        expect(AnimeProviders.byId('nekopoi').supportsHomePagination, isFalse);
+        expect(AnimeProviders.byId('nekopoi').supportsHomePagination, isTrue);
+        expect(
+          AnimeProviders.byId('nekopoi').homePath(page: 2),
+          '/anime/nekopoi/latest-hentai?page=2',
+        );
         expect(AnimeProviders.isSelectable('kusonime'), isFalse);
         expect(AnimeProviders.isSelectable('kura'), isFalse);
         expect(
@@ -234,6 +238,9 @@ void main() {
     test('home Nekopoi membedakan seri dan episode standalone', () {
       final result = service.parseProviderHomeResponse({
         'data': {
+          'recommended': [
+            {'title': 'Rekomendasi Standalone', 'slug': 'standalone-yang-sama'},
+          ],
           'latest_episodes': [
             {
               'title': 'Episode Baru',
@@ -243,6 +250,11 @@ void main() {
             },
           ],
           'latest_jav': [
+            {
+              'title': 'Rekomendasi Standalone',
+              'slug': 'standalone-yang-sama',
+              'thumbnail': 'same.jpg',
+            },
             {
               'title': 'Konten kategori lain',
               'slug': 'konten-kategori-lain',
@@ -255,6 +267,10 @@ void main() {
       expect(result['primary']!.single.animeId, 'seri-uji');
       expect(result['primary']!.single.poster, 'poster.jpg');
       expect(result['primary']!.single.provider, 'nekopoi');
+      expect(
+        result['featured']!.single.directEpisodeId,
+        'standalone-yang-sama',
+      );
       final standalone = result['secondary']!.single;
       expect(standalone.animeId, 'konten-kategori-lain');
       expect(standalone.directEpisodeId, 'konten-kategori-lain');
@@ -344,13 +360,34 @@ void main() {
           return http.Response('{}', 200);
         });
 
-        final result = await service.getHomeForProvider('nekopoi', page: 2);
+        final result = await service.getHomeForProvider('otakudesu', page: 2);
 
         expect(calls, 0);
         expect(result['primary'], isEmpty);
         expect(result['secondary'], isEmpty);
       },
     );
+
+    test('pagination Nekopoi memakai satu request dan rute episode', () async {
+      var calls = 0;
+      Uri? requestedUri;
+      service.httpClientForTesting = MockClient((request) async {
+        calls++;
+        requestedUri = request.url;
+        return http.Response(
+          '{"data":[{"title":"Episode Page 2","slug":"seri-page-episode-1"}]}',
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+
+      final result = await service.getHomeForProvider('nekopoi', page: 2);
+
+      expect(calls, 1);
+      expect(requestedUri?.path, '/anime/nekopoi/latest-hentai');
+      expect(requestedUri?.queryParameters['page'], '2');
+      expect(result['primary']!.single.directEpisodeId, 'seri-page-episode-1');
+    });
 
     test(
       'refresh manual URL yang sama memiliki cooldown tanpa request kedua',

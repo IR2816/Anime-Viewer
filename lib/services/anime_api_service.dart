@@ -277,6 +277,33 @@ class AnimeApiService extends ChangeNotifier {
       'featured': [],
     };
     final seen = <String>{};
+    final knownDirectEpisodes = <String>{};
+
+    void collectDirectEpisodes(dynamic value, String label, int depth) {
+      if (provider != 'nekopoi' || depth > 4) return;
+      if (value is List) {
+        final isEpisodeSection =
+            label.contains('latest_episode') ||
+            label.contains('latest_hentai') ||
+            label.contains('latest_jav');
+        if (!isEpisodeSection) return;
+        for (final rawItem in value) {
+          final itemMap = _asStringMap(rawItem);
+          if (itemMap == null) continue;
+          final slug = itemMap['slug']?.toString().trim() ?? '';
+          final seriesSlug = itemMap['series_slug']?.toString().trim() ?? '';
+          if (slug.isNotEmpty && seriesSlug.isEmpty) {
+            knownDirectEpisodes.add(slug);
+          }
+        }
+        return;
+      }
+      final map = _asStringMap(value);
+      if (map == null) return;
+      for (final entry in map.entries) {
+        collectDirectEpisodes(entry.value, entry.key.toLowerCase(), depth + 1);
+      }
+    }
 
     void visit(dynamic value, String label, int depth) {
       if (depth > 4) return;
@@ -289,10 +316,17 @@ class AnimeApiService extends ChangeNotifier {
               !_supportsProviderItem(provider, itemMap)) {
             continue;
           }
-          final item = AnimeItem.fromJson(
-            _normalizeProviderAnimeMap(provider, itemMap, sectionLabel: label),
-            provider: provider,
+          final normalized = _normalizeProviderAnimeMap(
+            provider,
+            itemMap,
+            sectionLabel: label,
           );
+          final originalSlug = itemMap['slug']?.toString().trim() ?? '';
+          if (knownDirectEpisodes.contains(originalSlug)) {
+            normalized['slug'] = originalSlug;
+            normalized['directEpisodeId'] = originalSlug;
+          }
+          final item = AnimeItem.fromJson(normalized, provider: provider);
           if (item.animeId.isEmpty) continue;
           final key = '${item.provider}::${item.animeId}';
           if (seen.add(key)) parsed.add(item);
@@ -309,6 +343,7 @@ class AnimeApiService extends ChangeNotifier {
       }
     }
 
+    collectDirectEpisodes(json, 'primary', 0);
     visit(json, 'primary', 0);
     final all = [
       ...sections['primary']!,

@@ -29,7 +29,13 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   @override
   void initState() {
     super.initState();
+    if (_directEpisodeId != null) return;
     _fetchDetail();
+  }
+
+  String? get _directEpisodeId {
+    final value = widget.item.directEpisodeId?.trim();
+    return value == null || value.isEmpty ? null : value;
   }
 
   Future<void> _fetchDetail() async {
@@ -62,6 +68,15 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final directEpisodeId = _directEpisodeId;
+    if (directEpisodeId != null) {
+      return WatchScreen(
+        episodeSlug: directEpisodeId,
+        animeTitle: widget.item.title,
+        poster: widget.item.poster,
+        provider: widget.item.provider,
+      );
+    }
     final isSubscribed = _storage.isSubscribed(
       widget.item.animeId,
       provider: widget.item.provider,
@@ -134,6 +149,26 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                         foregroundColor: Colors.white,
                       ),
                     ),
+                    if (widget.item.provider == 'nekopoi') ...[
+                      const SizedBox(height: 10),
+                      TextButton.icon(
+                        onPressed: () {
+                          Navigator.pushReplacement(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => WatchScreen(
+                                episodeSlug: widget.item.animeId,
+                                animeTitle: widget.item.title,
+                                poster: widget.item.poster,
+                                provider: widget.item.provider,
+                              ),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.play_circle_outline),
+                        label: const Text('Coba buka sebagai video standalone'),
+                      ),
+                    ],
                   ],
                 ),
               ),

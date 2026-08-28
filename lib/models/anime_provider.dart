@@ -14,6 +14,7 @@ class AnimeProviderConfig {
   final String description;
   final AnimeProviderGroup group;
   final String? homePathTemplate;
+  final String? homePaginationPathTemplate;
   final String? searchPathTemplate;
   final String? detailPathTemplate;
   final String? episodePathTemplate;
@@ -31,6 +32,7 @@ class AnimeProviderConfig {
     required this.description,
     required this.group,
     this.homePathTemplate,
+    this.homePaginationPathTemplate,
     this.searchPathTemplate,
     this.detailPathTemplate,
     this.episodePathTemplate,
@@ -44,7 +46,8 @@ class AnimeProviderConfig {
 
   bool get supportsHome => homePathTemplate != null;
   bool get supportsHomePagination =>
-      homePathTemplate?.contains('{page}') ?? false;
+      homePaginationPathTemplate != null ||
+      (homePathTemplate?.contains('{page}') ?? false);
   bool get supportsSearch => searchPathTemplate != null;
   bool get supportsStreaming =>
       detailPathTemplate != null && episodePathTemplate != null;
@@ -52,7 +55,12 @@ class AnimeProviderConfig {
   bool get supportsGenres =>
       genresPathTemplate != null && genrePathTemplate != null;
 
-  String? homePath({int page = 1}) => _resolve(homePathTemplate, page: page);
+  String? homePath({int page = 1}) => _resolve(
+    page > 1 && homePaginationPathTemplate != null
+        ? homePaginationPathTemplate
+        : homePathTemplate,
+    page: page,
+  );
 
   String? searchPath(String query, {int page = 1}) =>
       _resolve(searchPathTemplate, query: query, page: page);
@@ -243,6 +251,7 @@ abstract final class AnimeProviders {
           'Konten dewasa 18+ dengan katalog, genre, streaming, dan download.',
       group: AnimeProviderGroup.adult,
       homePathTemplate: '/anime/nekopoi/home',
+      homePaginationPathTemplate: '/anime/nekopoi/latest-hentai?page={page}',
       searchPathTemplate: '/anime/nekopoi/search?q={query}&page={page}',
       detailPathTemplate: '/anime/nekopoi/detail/{id}',
       episodePathTemplate: '/anime/nekopoi/episode/{id}',

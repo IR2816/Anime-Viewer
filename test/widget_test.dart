@@ -7,6 +7,8 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:anime_viewer/main.dart';
 import 'package:anime_viewer/models/anime_model.dart';
+import 'package:anime_viewer/screens/anime_detail_screen.dart';
+import 'package:anime_viewer/screens/watch_screen.dart';
 import 'package:anime_viewer/services/anime_api_service.dart';
 import 'package:anime_viewer/services/storage_service.dart';
 import 'package:anime_viewer/theme/app_theme.dart';
@@ -131,5 +133,49 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(tester.takeException(), isNull);
     expect(find.text('Lihat detail'), findsOneWidget);
+  });
+
+  testWidgets('detail standalone langsung membangun layar player', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await StorageService().init();
+    final requestedPaths = <String>[];
+    AnimeApiService().httpClientForTesting = MockClient((request) async {
+      requestedPaths.add(request.url.path);
+      return http.Response(
+        json.encode({
+          'data': {
+            'title': 'Video Standalone',
+            'streams': <dynamic>[],
+            'downloads': <dynamic>[],
+          },
+        }),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: AnimeDetailScreen(
+          item: AnimeItem(
+            title: 'Video Standalone',
+            poster: '',
+            animeId: 'video-standalone',
+            directEpisodeId: 'video-standalone',
+            provider: 'nekopoi',
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    for (var attempt = 0; attempt < 20 && requestedPaths.isEmpty; attempt++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.byType(WatchScreen), findsOneWidget);
+    expect(requestedPaths.any((path) => path.contains('/detail/')), isFalse);
   });
 }
