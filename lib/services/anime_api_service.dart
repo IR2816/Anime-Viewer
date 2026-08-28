@@ -56,6 +56,8 @@ class AnimeApiService extends ChangeNotifier {
   int _cacheHits = 0;
   int _networkRequestsThisSession = 0;
   bool _downloadsInitialized = false;
+  StreamSubscription<TaskUpdate>? _downloadUpdateSubscription;
+  final Set<String> _publishingDownloads = {};
 
   @visibleForTesting
   set httpClientForTesting(http.Client client) => _httpClient = client;
@@ -213,6 +215,13 @@ class AnimeApiService extends ChangeNotifier {
         'Download Manager tersedia pada aplikasi Android, bukan Flutter Web.',
       );
     }
+    _downloadUpdateSubscription ??= FileDownloader().updates.listen((update) {
+      if (update is TaskStatusUpdate &&
+          update.status == TaskStatus.complete &&
+          update.task is DownloadTask) {
+        unawaited(_publishCompletedDownload(update.task as DownloadTask));
+      }
+    });
     FileDownloader().configureNotificationForGroup(
       downloadGroup,
       running: const TaskNotification(
@@ -236,7 +245,35 @@ class AnimeApiService extends ChangeNotifier {
       tapOpensFile: true,
     );
     await FileDownloader().start(autoCleanDatabase: true);
+    final completedRecords = await FileDownloader().database.allRecords(
+      group: downloadGroup,
+    );
+    for (final record in completedRecords) {
+      if (record.status == TaskStatus.complete && record.task is DownloadTask) {
+        unawaited(_publishCompletedDownload(record.task as DownloadTask));
+      }
+    }
     _downloadsInitialized = true;
+  }
+
+  Future<void> _publishCompletedDownload(DownloadTask task) async {
+    if (_storage.getDownloadPublicPath(task.taskId) != null ||
+        !_publishingDownloads.add(task.taskId)) {
+      return;
+    }
+    try {
+      final path = await FileDownloader().moveToSharedStorage(
+        task,
+        SharedStorage.downloads,
+        directory: 'AnimeTube',
+      );
+      if (path != null && path.isNotEmpty) {
+        await _storage.saveDownloadPublicPath(task.taskId, path);
+        _safeNotifyListeners();
+      }
+    } finally {
+      _publishingDownloads.remove(task.taskId);
+    }
   }
 
   Future<List<TaskRecord>> getDownloadRecords() async {
@@ -274,6 +311,14 @@ class AnimeApiService extends ChangeNotifier {
       final status = await permissions.status(PermissionType.notifications);
       if (status != PermissionStatus.granted) {
         await permissions.request(PermissionType.notifications);
+      }
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        final storageStatus = await permissions.status(
+          PermissionType.androidSharedStorage,
+        );
+        if (storageStatus != PermissionStatus.granted) {
+          await permissions.request(PermissionType.androidSharedStorage);
+        }
       }
     }
 
@@ -320,15 +365,29 @@ class AnimeApiService extends ChangeNotifier {
 
   Future<bool> cancelDownload(Task task) => FileDownloader().cancel(task);
 
-  Future<bool> openDownload(Task task) => FileDownloader().openFile(task: task);
+  Future<bool> openDownload(Task task) {
+    final publicPath = _storage.getDownloadPublicPath(task.taskId);
+    return publicPath == null
+        ? FileDownloader().openFile(task: task)
+        : FileDownloader().openFile(filePath: publicPath);
+  }
+
+  String? downloadPublicPath(Task task) =>
+      _storage.getDownloadPublicPath(task.taskId);
 
   Future<void> removeDownloadRecord(String taskId) =>
       FileDownloader().database.deleteRecordWithId(taskId);
 
   Future<bool> deleteDownloadedFile(Task task) async {
     if (task is! DownloadTask) return false;
-    final filePath = await task.filePath();
-    final deleted = await FileDownloader().uri.deleteFile(Uri.file(filePath));
+    final publicPath = _storage.getDownloadPublicPath(task.taskId);
+    final filePath = publicPath ?? await task.filePath();
+    final parsed = Uri.tryParse(filePath);
+    final fileUri = parsed != null && parsed.hasScheme
+        ? parsed
+        : Uri.file(filePath);
+    final deleted = await FileDownloader().uri.deleteFile(fileUri);
+    await _storage.removeDownloadPublicPath(task.taskId);
     await removeDownloadRecord(task.taskId);
     return deleted;
   }

@@ -118,4 +118,22 @@ void main() {
       await storage.clearWatchLater();
     },
   );
+
+  test('path download publik tersimpan lokal dan dapat dihapus', () async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = StorageService();
+    await storage.init();
+
+    await storage.saveDownloadPublicPath(
+      'task-download-1',
+      'content://downloads/AnimeTube/video.mp4',
+    );
+    expect(
+      storage.getDownloadPublicPath('task-download-1'),
+      'content://downloads/AnimeTube/video.mp4',
+    );
+
+    await storage.removeDownloadPublicPath('task-download-1');
+    expect(storage.getDownloadPublicPath('task-download-1'), isNull);
+  });
 }

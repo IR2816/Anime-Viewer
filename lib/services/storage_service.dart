@@ -43,6 +43,7 @@ class StorageService extends ChangeNotifier {
   static const String _keyPreferredServers = 'yt_preferred_servers';
   static const String _keyAutoplayNext = 'yt_autoplay_next';
   static const String _keyProviderHealth = 'yt_provider_health';
+  static const String _keyDownloadPublicPaths = 'yt_download_public_paths';
 
   static const String backupFormat = 'animetube-local-backup';
   static const int backupVersion = 1;
@@ -440,6 +441,34 @@ class StorageService extends ChangeNotifier {
       'lastError': success ? null : (error ?? 'Request gagal'),
     };
     await _prefs.setString(_keyProviderHealth, json.encode(health));
+    notifyListeners();
+  }
+
+  Map<String, String> _downloadPublicPaths() {
+    if (!_isInitialized) return {};
+    final raw = _prefs.getString(_keyDownloadPublicPaths);
+    if (raw == null) return {};
+    try {
+      return Map<String, String>.from(json.decode(raw) as Map);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  String? getDownloadPublicPath(String taskId) =>
+      _downloadPublicPaths()[taskId];
+
+  Future<void> saveDownloadPublicPath(String taskId, String path) async {
+    if (!_isInitialized) await init();
+    final paths = _downloadPublicPaths()..[taskId] = path;
+    await _prefs.setString(_keyDownloadPublicPaths, json.encode(paths));
+    notifyListeners();
+  }
+
+  Future<void> removeDownloadPublicPath(String taskId) async {
+    if (!_isInitialized) await init();
+    final paths = _downloadPublicPaths()..remove(taskId);
+    await _prefs.setString(_keyDownloadPublicPaths, json.encode(paths));
     notifyListeners();
   }
 

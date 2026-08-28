@@ -29,6 +29,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
       _reloadDebounce?.cancel();
       _reloadDebounce = Timer(const Duration(milliseconds: 250), _load);
     });
+    _api.addListener(_load);
     _load();
   }
 
@@ -36,6 +37,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   void dispose() {
     _subscription?.cancel();
     _reloadDebounce?.cancel();
+    _api.removeListener(_load);
     super.dispose();
   }
 
@@ -165,6 +167,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                   metadata: _metadata(_records[index].task),
                   statusLabel: _status(_records[index].status),
                   statusColor: _statusColor(_records[index].status),
+                  publicPath: _api.downloadPublicPath(_records[index].task),
                   onOpen: () => _run(
                     () => _api.openDownload(_records[index].task),
                     'File belum dapat dibuka.',
@@ -224,6 +227,7 @@ class _DownloadCard extends StatelessWidget {
   final Map<String, dynamic> metadata;
   final String statusLabel;
   final Color statusColor;
+  final String? publicPath;
   final VoidCallback onOpen;
   final VoidCallback onPause;
   final VoidCallback onResume;
@@ -235,6 +239,7 @@ class _DownloadCard extends StatelessWidget {
     required this.metadata,
     required this.statusLabel,
     required this.statusColor,
+    required this.publicPath,
     required this.onOpen,
     required this.onPause,
     required this.onResume,
@@ -307,7 +312,9 @@ class _DownloadCard extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             record.status == TaskStatus.complete
-                ? task.filename
+                ? publicPath == null
+                      ? 'Menyiapkan file di folder Download…'
+                      : 'Download/AnimeTube/${task.filename}'
                 : '${(progress * 100).round()}%',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
