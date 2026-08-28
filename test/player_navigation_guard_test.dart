@@ -103,8 +103,15 @@ void main() {
     test('browser download memakai channel tanpa mematikan window.open', () {
       final script = PlayerNavigationGuard.browserHardeningScript;
       expect(script, contains('AdmDownloadChannel'));
+      expect(script, contains('AdmNavigationChannel'));
       expect(script, contains('#uc-download-link'));
       expect(script, contains('pixeldrainDirectUrl'));
+      expect(
+        script,
+        contains('Boolean(absoluteUrl(url)) && downloadUrl.test(url)'),
+      );
+      expect(script, contains('if (!event.isTrusted) return'));
+      expect(script, contains('hasRecentUserAction() && isCandidate(full)'));
       expect(script, contains("anchor.target = '_self'"));
       expect(script, isNot(contains('window.open = () => null')));
     });

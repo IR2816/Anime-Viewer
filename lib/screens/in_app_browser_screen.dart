@@ -37,6 +37,7 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen> {
   int _blocked = 0;
   bool _isCatching = false;
   String? _allowedNavigationOnce;
+  DateTime? _lastBrowserUserAction;
 
   @override
   void initState() {
@@ -47,6 +48,10 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen> {
       ..addJavaScriptChannel(
         'AdmDownloadChannel',
         onMessageReceived: (message) => _handleCaughtUrl(message.message),
+      )
+      ..addJavaScriptChannel(
+        'AdmNavigationChannel',
+        onMessageReceived: (_) => _lastBrowserUserAction = DateTime.now(),
       )
       ..setNavigationDelegate(
         NavigationDelegate(
@@ -67,7 +72,7 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen> {
               return NavigationDecision.navigate;
             }
 
-            if (_isDownloadTriggerUrl(uri)) {
+            if (_hasRecentBrowserUserAction && _isDownloadTriggerUrl(uri)) {
               _promptAdmCatchDialog(request.url, continueOnDismiss: true);
               return NavigationDecision.prevent;
             }
@@ -92,6 +97,12 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen> {
 
   bool _isDownloadTriggerUrl(Uri uri) {
     return PlayerNavigationGuard.isDownloadCandidate(uri);
+  }
+
+  bool get _hasRecentBrowserUserAction {
+    final actionAt = _lastBrowserUserAction;
+    return actionAt != null &&
+        DateTime.now().difference(actionAt) < const Duration(seconds: 12);
   }
 
   void _handleCaughtUrl(String value) {

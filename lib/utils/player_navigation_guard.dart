@@ -174,6 +174,7 @@ abstract final class PlayerNavigationGuard {
   const downloadWords = /download|unduh|direct|get\s*link|generate|tetap\s*download|download\s*anyway/i;
   const downloadUrl = /\.(mp4|mkv|avi|webm|flv|mov|3gp|zip|rar|7z)(\?|#|$)|export=download|confirm=|[?&](dl|download)=1|response-content-disposition|drive\.google\.com\/uc|usercontent\.google\.com/i;
   const sent = new Map();
+  let lastUserActionAt = 0;
 
   const absoluteUrl = (value) => {
     try {
@@ -205,8 +206,9 @@ abstract final class PlayerNavigationGuard {
     if (!match) return null;
     return location.origin + '/api/file/' + encodeURIComponent(match[1]) + '?download';
   };
-  const isCandidate = (url, text = '') =>
-    Boolean(absoluteUrl(url)) && (downloadUrl.test(url) || downloadWords.test(text));
+  const isCandidate = (url) =>
+    Boolean(absoluteUrl(url)) && downloadUrl.test(url);
+  const hasRecentUserAction = () => Date.now() - lastUserActionAt < 12000;
   const formUrl = (form) => {
     let action = form.action;
     if ((form.method || 'get').toLowerCase() !== 'get') return action;
@@ -234,6 +236,7 @@ abstract final class PlayerNavigationGuard {
   };
 
   document.addEventListener('click', (event) => {
+    if (!event.isTrusted) return;
     const element = event.target instanceof Element ? event.target : null;
     if (!element) return;
     const actionable = element.closest(
@@ -257,7 +260,7 @@ abstract final class PlayerNavigationGuard {
         event.stopImmediatePropagation();
         return;
       }
-      if (href && isCandidate(href, anchor.textContent || '')) notifyDownload(href);
+      if (href && isCandidate(href)) notifyDownload(href);
       if (anchor.target === '_blank') anchor.target = '_self';
     }
 
@@ -276,7 +279,18 @@ abstract final class PlayerNavigationGuard {
     const inlineUrl = onclick.match(/https?:\/\/[^\s'"<>]+/i);
     if (inlineUrl) candidates.push(inlineUrl[0]);
     for (const candidate of candidates) {
-      if (candidate && isCandidate(candidate, text)) notifyDownload(candidate);
+      if (candidate && isCandidate(candidate)) notifyDownload(candidate);
+    }
+  }, true);
+
+  document.addEventListener('pointerdown', (event) => {
+    const element = event.target instanceof Element ? event.target : null;
+    const actionable = element && element.closest
+      ? element.closest('a, button, input, [role="button"]')
+      : null;
+    if (actionable && window.AdmNavigationChannel) {
+      lastUserActionAt = Date.now();
+      window.AdmNavigationChannel.postMessage('user-action');
     }
   }, true);
 
@@ -290,13 +304,17 @@ abstract final class PlayerNavigationGuard {
     }
     if (form.target === '_blank') form.target = '_self';
     const action = formUrl(form);
-    if (isCandidate(action, form.textContent || '')) notifyDownload(action);
+    if (!event.isTrusted && !hasRecentUserAction()) return;
+    if (window.AdmNavigationChannel) {
+      window.AdmNavigationChannel.postMessage('user-action');
+    }
+    if (isCandidate(action)) notifyDownload(action);
   }, true);
 
   window.open = function(value) {
     const full = absoluteUrl(value);
     if (!full || isBlocked(full)) return null;
-    if (isCandidate(full)) notifyDownload(full);
+    if (hasRecentUserAction() && isCandidate(full)) notifyDownload(full);
     location.assign(full);
     return window;
   };

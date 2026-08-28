@@ -39,6 +39,10 @@ void main() {
     },
   );
 
+  test('event Download Manager dapat didengar oleh beberapa layar', () {
+    expect(service.downloadUpdates.isBroadcast, isTrue);
+  });
+
   group('Parser jadwal', () {
     test('membaca format API terbaru dengan data list dan snake_case', () {
       final result = service.parseScheduleResponse({

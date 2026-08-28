@@ -58,6 +58,8 @@ class AnimeApiService extends ChangeNotifier {
   bool _downloadsInitialized = false;
   Future<void>? _downloadInitialization;
   StreamSubscription<TaskUpdate>? _downloadUpdateSubscription;
+  final StreamController<TaskUpdate> _downloadUpdatesController =
+      StreamController<TaskUpdate>.broadcast();
   final Set<String> _publishingDownloads = {};
   final Set<String> _enqueueingDownloads = {};
   final Map<String, String> _downloadPublishErrors = {};
@@ -208,8 +210,9 @@ class AnimeApiService extends ChangeNotifier {
   int get cacheHits => _cacheHits;
   int get networkRequestsThisSession => _networkRequestsThisSession;
 
-  Stream<TaskUpdate> get downloadUpdates =>
-      kIsWeb ? const Stream<TaskUpdate>.empty() : FileDownloader().updates;
+  Stream<TaskUpdate> get downloadUpdates => kIsWeb
+      ? const Stream<TaskUpdate>.empty()
+      : _downloadUpdatesController.stream;
 
   Future<void> initializeDownloads() {
     if (_downloadsInitialized) return Future.value();
@@ -225,6 +228,7 @@ class AnimeApiService extends ChangeNotifier {
 
   Future<void> _initializeDownloads() async {
     _downloadUpdateSubscription ??= FileDownloader().updates.listen((update) {
+      _downloadUpdatesController.add(update);
       if (update is TaskStatusUpdate &&
           update.status == TaskStatus.complete &&
           update.task is DownloadTask) {

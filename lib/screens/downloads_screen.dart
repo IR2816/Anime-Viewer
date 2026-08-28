@@ -81,7 +81,16 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
       final records = await _api.getDownloadRecords();
       if (!mounted || generation != _loadGeneration) return;
       setState(() {
-        _records = records;
+        _records = records.map((record) {
+          final live = _liveProgress[record.taskId];
+          if (live == null || live.progress < 0) return record;
+          return record.copyWith(
+            progress: live.progress,
+            expectedFileSize: live.hasExpectedFileSize
+                ? live.expectedFileSize
+                : record.expectedFileSize,
+          );
+        }).toList();
         _loading = false;
         _refreshing = false;
         _error = null;
@@ -875,8 +884,11 @@ class _DownloadCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final task = record.task;
-    final progress = record.progress.isFinite
-        ? record.progress.clamp(0.0, 1.0).toDouble()
+    final latestProgress = liveProgress != null && liveProgress!.progress >= 0
+        ? liveProgress!.progress
+        : record.progress;
+    final progress = latestProgress.isFinite
+        ? latestProgress.clamp(0.0, 1.0).toDouble()
         : 0.0;
     final title = metadata['title']?.toString() ?? task.displayName;
     final quality = metadata['quality']?.toString() ?? 'Video';
