@@ -31,10 +31,14 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   @override
   void initState() {
     super.initState();
-    try {
-      _subscription = _api.downloadUpdates.listen(_handleDownloadUpdate);
-      _api.addListener(_scheduleLoad);
-    } catch (_) {}
+    _subscription = _api.downloadUpdates.listen(
+      _handleDownloadUpdate,
+      onError: (Object error) {
+        if (!mounted) return;
+        setState(() => _error = AnimeApiService.readableError(error));
+      },
+    );
+    _api.addListener(_scheduleLoad);
     _load();
   }
 
@@ -238,10 +242,24 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
       ),
     );
     if (confirmed != true) return;
+    var failures = 0;
     for (final record in records) {
-      await _api.removeDownloadRecord(record.taskId);
+      try {
+        await _api.removeDownloadRecord(record.taskId);
+      } catch (_) {
+        failures++;
+      }
     }
     await _load();
+    if (mounted && failures > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '$failures record belum dapat dibersihkan. Coba lagi nanti.',
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _removeRecord(TaskRecord record) async {

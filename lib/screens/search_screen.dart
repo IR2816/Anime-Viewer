@@ -92,9 +92,12 @@ class _SearchScreenState extends State<SearchScreen> {
       _hasSearched = true;
     });
 
-    await _storage.addSearchQuery(clean);
-
     try {
+      try {
+        await _storage.addSearchQuery(clean);
+      } catch (_) {
+        // Kegagalan penyimpanan lokal tidak boleh menggagalkan pencarian API.
+      }
       final list = await _apiService.searchAnime(
         clean,
         provider: requestProvider,

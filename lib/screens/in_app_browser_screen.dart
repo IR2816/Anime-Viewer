@@ -59,9 +59,9 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen> {
             if (mounted) setState(() => _progress = progress);
           },
           onPageFinished: (_) {
-            _controller.runJavaScript(
-              PlayerNavigationGuard.browserHardeningScript,
-            );
+            _controller
+                .runJavaScript(PlayerNavigationGuard.browserHardeningScript)
+                .catchError((_) {});
           },
           onNavigationRequest: (request) {
             final uri = Uri.tryParse(request.url);
@@ -124,103 +124,124 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen> {
     if (_isCatching || !mounted) return;
     setState(() => _isCatching = true);
 
-    final action = await showDialog<_DownloadCatchAction>(
-      context: context,
-      barrierDismissible: true,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: AppTheme.ytSurfaceElevated,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Row(
-          children: [
-            Icon(Icons.download_for_offline, color: AppTheme.ytRed, size: 24),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Tautan Unduhan Terdeteksi',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: AppTheme.ytTextPrimary,
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
+    _DownloadCatchAction? action;
+    var dialogFailed = false;
+    try {
+      action = await showDialog<_DownloadCatchAction>(
+        context: context,
+        barrierDismissible: true,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: AppTheme.ytSurfaceElevated,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: const Row(
+            children: [
+              Icon(Icons.download_for_offline, color: AppTheme.ytRed, size: 24),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Tautan Unduhan Terdeteksi',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: AppTheme.ytTextPrimary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: AppTheme.ytTextPrimary,
-                fontWeight: FontWeight.bold,
-                fontSize: 13,
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                widget.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: AppTheme.ytTextPrimary,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                ),
               ),
-            ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: AppTheme.ytBackground,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppTheme.ytBorder, width: 0.5),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _infoItem('Kualitas', widget.quality),
-                  const SizedBox(height: 4),
-                  _infoItem('Provider', widget.provider.toUpperCase()),
-                  const SizedBox(height: 4),
-                  _infoItem('Lokasi', 'Download/AnimeTube'),
-                  const SizedBox(height: 6),
-                  Text(
-                    'URL: $targetUrl',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: AppTheme.ytTextTertiary,
-                      fontSize: 10,
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppTheme.ytBackground,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppTheme.ytBorder, width: 0.5),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _infoItem('Kualitas', widget.quality),
+                    const SizedBox(height: 4),
+                    _infoItem('Provider', widget.provider.toUpperCase()),
+                    const SizedBox(height: 4),
+                    _infoItem('Lokasi', 'Download/AnimeTube'),
+                    const SizedBox(height: 6),
+                    Text(
+                      'URL: $targetUrl',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: AppTheme.ytTextTertiary,
+                        fontSize: 10,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Lanjutkan Browser'),
+            ),
+            TextButton.icon(
+              onPressed: () =>
+                  Navigator.pop(ctx, _DownloadCatchAction.copyForAdm),
+              icon: const Icon(Icons.copy, size: 17),
+              label: const Text('Salin untuk ADM'),
+            ),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: AppTheme.ytRed),
+              onPressed: () =>
+                  Navigator.pop(ctx, _DownloadCatchAction.animeTube),
+              icon: const Icon(Icons.download, size: 18),
+              label: const Text('Download di AnimeTube'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Lanjutkan Browser'),
-          ),
-          TextButton.icon(
-            onPressed: () =>
-                Navigator.pop(ctx, _DownloadCatchAction.copyForAdm),
-            icon: const Icon(Icons.copy, size: 17),
-            label: const Text('Salin untuk ADM'),
-          ),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: AppTheme.ytRed),
-            onPressed: () => Navigator.pop(ctx, _DownloadCatchAction.animeTube),
-            icon: const Icon(Icons.download, size: 18),
-            label: const Text('Download di AnimeTube'),
-          ),
-        ],
-      ),
-    );
+      );
+    } catch (_) {
+      dialogFailed = true;
+    } finally {
+      if (mounted) {
+        setState(() => _isCatching = false);
+      } else {
+        _isCatching = false;
+      }
+    }
 
-    if (mounted) setState(() => _isCatching = false);
-
-    if (!mounted) return;
+    if (!mounted || dialogFailed) return;
     if (action == null) {
       if (continueOnDismiss) {
         _allowedNavigationOnce = targetUrl;
-        await _controller.loadRequest(Uri.parse(targetUrl));
+        try {
+          await _controller.loadRequest(Uri.parse(targetUrl));
+        } catch (_) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Halaman tujuan gagal dibuka.')),
+            );
+          }
+        }
       }
       return;
     }

@@ -55,6 +55,7 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
   bool _completionReported = false;
   bool _webErrorReported = false;
   bool _nativeErrorReported = false;
+  int _playerGeneration = 0;
 
   // ── Player mode
   _PlayerMode _mode = _PlayerMode.placeholder;
@@ -70,11 +71,14 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
   @override
   void didUpdateWidget(covariant VideoPlayerEmbed oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.streamUrl != widget.streamUrl &&
-        widget.streamUrl != null &&
-        widget.streamUrl!.isNotEmpty) {
+    if (oldWidget.streamUrl != widget.streamUrl) {
       _disposeControllers();
-      _initPlayer(widget.streamUrl!);
+      final nextUrl = widget.streamUrl;
+      if (nextUrl != null && nextUrl.isNotEmpty) {
+        _initPlayer(nextUrl);
+      } else if (mounted) {
+        setState(() => _mode = _PlayerMode.placeholder);
+      }
     }
   }
 
@@ -85,6 +89,7 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
   }
 
   void _disposeControllers() {
+    _playerGeneration++;
     _videoController?.removeListener(_reportPlaybackProgress);
     _chewieController?.dispose();
     _videoController?.dispose();
@@ -114,17 +119,18 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
   }
 
   void _initPlayer(String url) {
+    final generation = ++_playerGeneration;
     if (ImageHelper.isDirectStreamUrl(url)) {
-      _initNativePlayer(url);
+      _initNativePlayer(url, generation);
     } else {
-      _initWebViewPlayer(url);
+      _initWebViewPlayer(url, generation);
     }
   }
 
   // ────────────────────────────────────────────────
   // NATIVE PLAYER  (video_player + chewie)
   // ────────────────────────────────────────────────
-  Future<void> _initNativePlayer(String url) async {
+  Future<void> _initNativePlayer(String url, int generation) async {
     if (!mounted) return;
     setState(() {
       _mode = _PlayerMode.native;
@@ -134,6 +140,7 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
       _nativeErrorReported = false;
     });
 
+    VideoPlayerController? pendingController;
     try {
       final uri = Uri.parse(url);
       final ctrl = VideoPlayerController.networkUrl(
@@ -143,8 +150,14 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
           'Referer': 'https://otakudesu.cloud/',
         },
       );
+      pendingController = ctrl;
 
       await ctrl.initialize();
+
+      if (!mounted || generation != _playerGeneration) {
+        await ctrl.dispose();
+        return;
+      }
 
       final resumePosition = widget.initialPosition;
       final duration = ctrl.value.duration;
@@ -153,8 +166,8 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
         await ctrl.seekTo(resumePosition);
       }
 
-      if (!mounted) {
-        ctrl.dispose();
+      if (!mounted || generation != _playerGeneration) {
+        await ctrl.dispose();
         return;
       }
 
@@ -180,16 +193,16 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
         _chewieController = chewie;
         _isNativeLoading = false;
       });
+      pendingController = null;
       ctrl.addListener(_reportPlaybackProgress);
     } catch (e) {
-      if (mounted) {
+      await pendingController?.dispose();
+      if (mounted && generation == _playerGeneration) {
         setState(() {
           _isNativeLoading = false;
           _nativeError = e.toString();
-          // Fall back to WebView if native fails
-          _mode = _PlayerMode.webview;
-          _initWebViewPlayer(widget.streamUrl!);
         });
+        _initWebViewPlayer(url, generation);
       }
     }
   }
@@ -197,7 +210,8 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
   // ────────────────────────────────────────────────
   // WEBVIEW PLAYER  (embed URLs / iframes)
   // ────────────────────────────────────────────────
-  void _initWebViewPlayer(String url) {
+  void _initWebViewPlayer(String url, int generation) {
+    if (!mounted || generation != _playerGeneration) return;
     final isMobile =
         !kIsWeb &&
         (defaultTargetPlatform == TargetPlatform.android ||
@@ -226,16 +240,20 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
         ..setNavigationDelegate(
           NavigationDelegate(
             onPageStarted: (_) {
-              if (mounted) setState(() => _webLoading = true);
+              if (mounted && generation == _playerGeneration) {
+                setState(() => _webLoading = true);
+              }
             },
             onPageFinished: (_) {
+              if (generation != _playerGeneration) return;
               _webInitialLoadFinished = true;
-              _webController?.runJavaScript(
-                PlayerNavigationGuard.hardeningScript,
-              );
+              _webController
+                  ?.runJavaScript(PlayerNavigationGuard.hardeningScript)
+                  .catchError((_) {});
               if (mounted) setState(() => _webLoading = false);
             },
             onWebResourceError: (error) {
+              if (generation != _playerGeneration) return;
               if (mounted) setState(() => _webLoading = false);
               if (error.isForMainFrame == true && !_webErrorReported) {
                 _webErrorReported = true;
@@ -243,6 +261,9 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
               }
             },
             onNavigationRequest: (request) {
+              if (generation != _playerGeneration) {
+                return NavigationDecision.prevent;
+              }
               final requestedUri = Uri.tryParse(request.url);
               final initial = _webInitialUri;
               final allowed =
@@ -263,7 +284,9 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
         )
         ..loadRequest(initialUri);
     } catch (_) {
-      if (mounted) setState(() => _mode = _PlayerMode.placeholder);
+      if (mounted && generation == _playerGeneration) {
+        setState(() => _mode = _PlayerMode.placeholder);
+      }
     }
   }
 

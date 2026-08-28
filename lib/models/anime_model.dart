@@ -1,3 +1,19 @@
+Map<String, dynamic>? _stringMap(Object? value) {
+  if (value is! Map) return null;
+  return value.map((key, item) => MapEntry(key.toString(), item));
+}
+
+List<dynamic> _dynamicList(Object? value) =>
+    value is List ? value : const <dynamic>[];
+
+int _safeInt(Object? value, {int fallback = 0}) => value is num
+    ? value.toInt()
+    : int.tryParse(value?.toString() ?? '') ?? fallback;
+
+double _safeDouble(Object? value, {double fallback = 0}) => value is num
+    ? value.toDouble()
+    : double.tryParse(value?.toString() ?? '') ?? fallback;
+
 /// Represents a single anime card item in feeds, search, and lists
 class AnimeItem {
   final String title;
@@ -144,11 +160,13 @@ class AnimeDetail {
   }) {
     // Parse synopsis which can be a map with paragraphs or a plain string
     String synText = '';
-    if (json['synopsis'] is Map) {
-      final synMap = json['synopsis'] as Map<String, dynamic>;
-      if (synMap['paragraphs'] is List) {
-        synText = (synMap['paragraphs'] as List).join('\n\n');
-      }
+    final synopsisMap = _stringMap(json['synopsis']);
+    if (synopsisMap != null) {
+      final paragraphs = _dynamicList(synopsisMap['paragraphs'])
+          .where((paragraph) => paragraph != null)
+          .map((paragraph) => paragraph.toString().trim())
+          .where((paragraph) => paragraph.isNotEmpty);
+      synText = paragraphs.join('\n\n');
     } else if (json['synopsis'] is String) {
       synText = json['synopsis'];
     }
@@ -177,9 +195,14 @@ class AnimeDetail {
     List<EpisodeItem> eps = [];
     if (json['episodeList'] is List) {
       for (var epJson in json['episodeList']) {
-        if (epJson is Map<String, dynamic>) {
+        final episodeMap = _stringMap(epJson);
+        if (episodeMap != null) {
           eps.add(
-            EpisodeItem.fromJson(epJson, animeId: animeId, provider: provider),
+            EpisodeItem.fromJson(
+              episodeMap,
+              animeId: animeId,
+              provider: provider,
+            ),
           );
         }
       }
@@ -189,8 +212,9 @@ class AnimeDetail {
     List<AnimeItem> recs = [];
     if (json['recommendedAnimeList'] is List) {
       for (var rec in json['recommendedAnimeList']) {
-        if (rec is Map<String, dynamic>) {
-          recs.add(AnimeItem.fromJson(rec, provider: provider));
+        final recommendedMap = _stringMap(rec);
+        if (recommendedMap != null) {
+          recs.add(AnimeItem.fromJson(recommendedMap, provider: provider));
         }
       }
     }
@@ -324,20 +348,23 @@ class EpisodeStreamData {
   }) {
     List<StreamQuality> qList = [];
 
-    if (json['server'] is Map && (json['server'] as Map)['qualities'] is List) {
-      for (var q in (json['server']['qualities'] as List)) {
-        if (q is Map<String, dynamic>) {
-          qList.add(StreamQuality.fromJson(q));
+    final serverMap = _stringMap(json['server']);
+    if (serverMap != null) {
+      for (var q in _dynamicList(serverMap['qualities'])) {
+        final qualityMap = _stringMap(q);
+        if (qualityMap != null) {
+          qList.add(StreamQuality.fromJson(qualityMap));
         }
       }
     }
 
     List<StreamQuality> downloadList = [];
-    if (json['downloadServer'] is Map &&
-        (json['downloadServer'] as Map)['qualities'] is List) {
-      for (var q in (json['downloadServer']['qualities'] as List)) {
-        if (q is Map<String, dynamic>) {
-          downloadList.add(StreamQuality.fromJson(q));
+    final downloadServerMap = _stringMap(json['downloadServer']);
+    if (downloadServerMap != null) {
+      for (var q in _dynamicList(downloadServerMap['qualities'])) {
+        final qualityMap = _stringMap(q);
+        if (qualityMap != null) {
+          downloadList.add(StreamQuality.fromJson(qualityMap));
         }
       }
     }
@@ -345,8 +372,9 @@ class EpisodeStreamData {
     List<EpisodeItem> eps = [];
     if (json['episodeList'] is List) {
       for (var ep in json['episodeList']) {
-        if (ep is Map<String, dynamic>) {
-          eps.add(EpisodeItem.fromJson(ep, provider: provider));
+        final episodeMap = _stringMap(ep);
+        if (episodeMap != null) {
+          eps.add(EpisodeItem.fromJson(episodeMap, provider: provider));
         }
       }
     }
@@ -388,8 +416,9 @@ class StreamQuality {
     List<StreamServer> sList = [];
     if (json['serverList'] is List) {
       for (var s in json['serverList']) {
-        if (s is Map<String, dynamic>) {
-          sList.add(StreamServer.fromJson(s));
+        final serverMap = _stringMap(s);
+        if (serverMap != null) {
+          sList.add(StreamServer.fromJson(serverMap));
         }
       }
     }
@@ -415,8 +444,9 @@ class StreamServer {
   });
 
   factory StreamServer.fromJson(Map<String, dynamic> json) {
+    final parsedTitle = json['title']?.toString().trim() ?? '';
     return StreamServer(
-      title: json['title']?.toString().trim() ?? 'Server',
+      title: parsedTitle.isEmpty ? 'Server' : parsedTitle,
       serverId: json['serverId']?.toString() ?? '',
       href: json['href']?.toString(),
       directUrl: json['url']?.toString() ?? json['embed']?.toString(),
@@ -439,8 +469,9 @@ class ScheduleDay {
     final rawAnimeList = json['animeList'] ?? json['anime_list'];
     if (rawAnimeList is List) {
       for (var item in rawAnimeList) {
-        if (item is Map<String, dynamic>) {
-          items.add(AnimeItem.fromJson(item, provider: provider));
+        final animeMap = _stringMap(item);
+        if (animeMap != null) {
+          items.add(AnimeItem.fromJson(animeMap, provider: provider));
         }
       }
     }
@@ -501,19 +532,22 @@ class WatchHistoryItem {
   bool get isCompleted => progress >= 0.9;
 
   factory WatchHistoryItem.fromJson(Map<String, dynamic> json) {
+    final parsedProgress = _safeDouble(json['progress']).clamp(0.0, 1.0);
     return WatchHistoryItem(
-      animeId: json['animeId'] ?? '',
-      episodeId: json['episodeId'] ?? '',
-      animeTitle: json['animeTitle'] ?? '',
-      episodeTitle: json['episodeTitle'] ?? '',
-      poster: json['poster'] ?? '',
-      watchedTimestamp: json['watchedTimestamp'] ?? 0,
-      progress: (json['progress'] as num?)?.toDouble() ?? 0.0,
-      watchedDurationSeconds:
-          (json['watchedDurationSeconds'] as num?)?.toInt() ?? 0,
-      totalDurationSeconds:
-          (json['totalDurationSeconds'] as num?)?.toInt() ?? 0,
-      provider: json['provider'] ?? 'otakudesu',
+      animeId: json['animeId']?.toString() ?? '',
+      episodeId: json['episodeId']?.toString() ?? '',
+      animeTitle: json['animeTitle']?.toString() ?? '',
+      episodeTitle: json['episodeTitle']?.toString() ?? '',
+      poster: json['poster']?.toString() ?? '',
+      watchedTimestamp: _safeInt(json['watchedTimestamp']),
+      progress: parsedProgress.toDouble(),
+      watchedDurationSeconds: _safeInt(
+        json['watchedDurationSeconds'],
+      ).clamp(0, 1 << 31),
+      totalDurationSeconds: _safeInt(
+        json['totalDurationSeconds'],
+      ).clamp(0, 1 << 31),
+      provider: json['provider']?.toString() ?? 'otakudesu',
     );
   }
 

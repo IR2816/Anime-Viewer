@@ -43,6 +43,42 @@ void main() {
     expect(service.downloadUpdates.isBroadcast, isTrue);
   });
 
+  test('model lokal menormalisasi angka rusak tanpa melempar exception', () {
+    final item = WatchHistoryItem.fromJson({
+      'animeId': 42,
+      'episodeId': true,
+      'progress': '2.5',
+      'watchedTimestamp': '1234',
+      'watchedDurationSeconds': '-20',
+      'totalDurationSeconds': '3600',
+    });
+
+    expect(item.animeId, '42');
+    expect(item.episodeId, 'true');
+    expect(item.progress, 1.0);
+    expect(item.watchedTimestamp, 1234);
+    expect(item.watchedDurationSeconds, 0);
+    expect(item.totalDurationSeconds, 3600);
+  });
+
+  test('parser detail melewati nested entry rusak secara aman', () {
+    final detail = AnimeDetail.fromJson({
+      'title': 'Parser Aman',
+      'synopsis': <Object, Object>{
+        'paragraphs': <Object?>['Paragraf satu', null, 2],
+      },
+      'episodeList': <Object?>[
+        <Object, Object>{'slug': 'episode-1', 'title': 'Episode 1'},
+        'entry-rusak',
+      ],
+      'recommendedAnimeList': <Object?>[null, 'entry-rusak'],
+    }, 'parser-aman');
+
+    expect(detail.synopsis, 'Paragraf satu\n\n2');
+    expect(detail.episodeList.single.episodeId, 'episode-1');
+    expect(detail.recommendedAnimeList, isEmpty);
+  });
+
   group('Parser jadwal', () {
     test('membaca format API terbaru dengan data list dan snake_case', () {
       final result = service.parseScheduleResponse({

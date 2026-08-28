@@ -131,6 +131,12 @@ class AnimeApiService extends ChangeNotifier {
     if (error is TimeoutException) {
       return 'Server terlalu lama merespons. Coba lagi beberapa saat.';
     }
+    if (error is FormatException || error is TypeError || error is StateError) {
+      return 'Format data provider berubah atau belum lengkap. Coba muat ulang atau gunakan sumber lain.';
+    }
+    if (error is http.ClientException) {
+      return 'Koneksi ke server gagal. Periksa jaringan lalu coba lagi.';
+    }
     return 'Konten belum dapat dimuat. Periksa koneksi lalu coba lagi.';
   }
 
@@ -227,14 +233,19 @@ class AnimeApiService extends ChangeNotifier {
   }
 
   Future<void> _initializeDownloads() async {
-    _downloadUpdateSubscription ??= FileDownloader().updates.listen((update) {
-      _downloadUpdatesController.add(update);
-      if (update is TaskStatusUpdate &&
-          update.status == TaskStatus.complete &&
-          update.task is DownloadTask) {
-        unawaited(_publishCompletedDownload(update.task as DownloadTask));
-      }
-    });
+    _downloadUpdateSubscription ??= FileDownloader().updates.listen(
+      (update) {
+        _downloadUpdatesController.add(update);
+        if (update is TaskStatusUpdate &&
+            update.status == TaskStatus.complete &&
+            update.task is DownloadTask) {
+          unawaited(_publishCompletedDownload(update.task as DownloadTask));
+        }
+      },
+      onError: (Object error, StackTrace stack) {
+        _downloadUpdatesController.addError(error, stack);
+      },
+    );
     FileDownloader().configureNotificationForGroup(
       downloadGroup,
       running: const TaskNotification(
