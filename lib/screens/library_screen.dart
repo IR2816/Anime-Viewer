@@ -28,6 +28,9 @@ class LibraryScreen extends StatefulWidget {
 class _LibraryScreenState extends State<LibraryScreen> {
   final _storage = StorageService();
   final _apiService = AnimeApiService();
+  String _historyFilter = 'all';
+  bool _onlyCurrentProvider = false;
+  bool _sortHistoryByTitle = false;
 
   @override
   void initState() {
@@ -61,6 +64,40 @@ class _LibraryScreenState extends State<LibraryScreen> {
     if (hours > 0) return '${hours}j ${minutes}m';
     if (minutes > 0) return '${minutes}m ${secs}d';
     return '${secs}d';
+  }
+
+  String _providerHealthLabel(String provider) {
+    final data = _storage.getProviderHealth()[provider];
+    if (data == null) return 'Belum ada data lokal';
+    final success = (data['successes'] as num?)?.toInt() ?? 0;
+    final failure = (data['failures'] as num?)?.toInt() ?? 0;
+    if (failure >= 3 && failure > success) return 'Sering gagal';
+    if (failure > 0) return 'Perlu dipantau';
+    return 'Normal';
+  }
+
+  Future<void> _copyDiagnostics() async {
+    final health = _storage.getProviderHealth()[widget.currentProvider] ?? {};
+    final report = <String>[
+      'AnimeTube diagnostics (tanpa credential)',
+      'Provider: ${widget.currentProvider}',
+      'Status lokal: ${_providerHealthLabel(widget.currentProvider)}',
+      'Request window: ${_apiService.usedRequestsInWindow}/45',
+      'Sisa request: ${_apiService.remainingRequests}',
+      'Reset: ${_apiService.secondsUntilReset} detik',
+      'Request sesi: ${_apiService.networkRequestsThisSession}',
+      'Cache hit sesi: ${_apiService.cacheHits}',
+      'Cache entries: ${_apiService.cacheSize}',
+      'Sukses provider: ${health['successes'] ?? 0}',
+      'Gagal provider: ${health['failures'] ?? 0}',
+      'Error terakhir: ${health['lastError'] ?? '-'}',
+    ].join('\n');
+    await Clipboard.setData(ClipboardData(text: report));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Laporan diagnostik aman disalin.')),
+      );
+    }
   }
 
   Future<void> _copyBackup() async {
@@ -235,14 +272,25 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(
-                        'Tonton Nanti (${list.length})',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.ytTextPrimary,
+                      Expanded(
+                        child: Text(
+                          'Tonton Nanti (${list.length})',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.ytTextPrimary,
+                          ),
                         ),
                       ),
+                      if (list.isNotEmpty)
+                        IconButton(
+                          tooltip: 'Kosongkan semua',
+                          icon: const Icon(Icons.delete_sweep_outlined),
+                          onPressed: () async {
+                            await _storage.clearWatchLater();
+                            if (ctx.mounted) Navigator.pop(ctx);
+                          },
+                        ),
                       IconButton(
                         icon: const Icon(
                           Icons.close,
@@ -341,9 +389,100 @@ class _LibraryScreenState extends State<LibraryScreen> {
     );
   }
 
+  void _showLikedSheet() {
+    final items = _storage.getLikedItems();
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.ytSurfaceElevated,
+      builder: (sheetContext) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(context).height * 0.72,
+          child: Column(
+            children: [
+              ListTile(
+                title: Text(
+                  'Video yang Disukai (${items.length})',
+                  style: const TextStyle(
+                    color: AppTheme.ytTextPrimary,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                trailing: IconButton(
+                  onPressed: () => Navigator.pop(sheetContext),
+                  icon: const Icon(Icons.close),
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: items.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'Like lama belum memiliki metadata.\nLike kembali episodenya agar muncul di sini.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: AppTheme.ytTextSecondary),
+                        ),
+                      )
+                    : ListView.builder(
+                        itemCount: items.length,
+                        itemBuilder: (_, index) {
+                          final item = items[index];
+                          return ListTile(
+                            leading: const Icon(Icons.thumb_up),
+                            title: Text(
+                              item.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(item.provider.toUpperCase()),
+                            trailing: const Icon(Icons.play_arrow),
+                            onTap: () {
+                              Navigator.pop(sheetContext);
+                              final episodeId = item.directEpisodeId;
+                              if (episodeId == null) return;
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => WatchScreen(
+                                    episodeSlug: episodeId,
+                                    animeTitle: item.title,
+                                    poster: item.poster,
+                                    animeSlug: item.animeId,
+                                    provider: item.provider,
+                                  ),
+                                ),
+                              );
+                            },
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final history = _storage.getHistory();
+    final allHistory = _storage.getHistory();
+    final history = allHistory.where((item) {
+      if (_onlyCurrentProvider && item.provider != widget.currentProvider) {
+        return false;
+      }
+      return switch (_historyFilter) {
+        'watching' => !item.isCompleted && item.watchedDurationSeconds > 0,
+        'completed' => item.isCompleted,
+        _ => true,
+      };
+    }).toList();
+    if (_sortHistoryByTitle) {
+      history.sort(
+        (a, b) =>
+            a.animeTitle.toLowerCase().compareTo(b.animeTitle.toLowerCase()),
+      );
+    }
     final watchLater = _storage.getWatchLater();
     final likedCount = _storage.getLikedIds().length;
     final serverCooldown = _apiService.serverCooldownSeconds;
@@ -440,6 +579,42 @@ class _LibraryScreenState extends State<LibraryScreen> {
             ],
           ),
         ),
+        if (allHistory.isNotEmpty)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              children: [
+                for (final entry in const [
+                  ('all', 'Semua'),
+                  ('watching', 'Sedang ditonton'),
+                  ('completed', 'Selesai'),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(entry.$2),
+                      selected: _historyFilter == entry.$1,
+                      onSelected: (_) =>
+                          setState(() => _historyFilter = entry.$1),
+                    ),
+                  ),
+                FilterChip(
+                  label: const Text('Provider aktif'),
+                  selected: _onlyCurrentProvider,
+                  onSelected: (value) =>
+                      setState(() => _onlyCurrentProvider = value),
+                ),
+                const SizedBox(width: 6),
+                FilterChip(
+                  label: const Text('Urut judul'),
+                  selected: _sortHistoryByTitle,
+                  onSelected: (value) =>
+                      setState(() => _sortHistoryByTitle = value),
+                ),
+              ],
+            ),
+          ),
 
         if (history.isNotEmpty)
           SizedBox(
@@ -609,13 +784,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             color: AppTheme.ytTextSecondary,
           ),
           onTap: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  '$likedCount episode tersimpan di daftar disukai',
-                ),
-              ),
-            );
+            _showLikedSheet();
           },
         ),
 
@@ -813,6 +982,42 @@ class _LibraryScreenState extends State<LibraryScreen> {
             setState(() {});
           },
         ),
+        SwitchListTile.adaptive(
+          secondary: const Icon(
+            Icons.skip_next_outlined,
+            color: AppTheme.ytTextPrimary,
+          ),
+          title: const Text(
+            'Autoplay episode berikutnya',
+            style: TextStyle(color: AppTheme.ytTextPrimary),
+          ),
+          subtitle: const Text(
+            'Aktif jika daftar episode sudah tersedia.',
+            style: TextStyle(fontSize: 12, color: AppTheme.ytTextSecondary),
+          ),
+          value: _storage.getAutoplayNext(),
+          activeTrackColor: AppTheme.ytRed,
+          onChanged: _storage.setAutoplayNext,
+        ),
+        ListTile(
+          leading: const Icon(
+            Icons.monitor_heart_outlined,
+            color: AppTheme.ytTextPrimary,
+          ),
+          title: const Text(
+            'Status & Diagnostik',
+            style: TextStyle(color: AppTheme.ytTextPrimary),
+          ),
+          subtitle: Text(
+            '${_providerHealthLabel(widget.currentProvider)} • ${_apiService.cacheHits} cache hit sesi ini',
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppTheme.ytTextSecondary,
+            ),
+          ),
+          trailing: const Icon(Icons.copy_outlined),
+          onTap: _copyDiagnostics,
+        ),
 
         const Divider(height: 24),
 
@@ -823,7 +1028,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'AnimeTube App v1.3.1',
+                'AnimeTube App v1.6.0',
                 style: TextStyle(fontSize: 12, color: AppTheme.ytTextTertiary),
               ),
               SizedBox(height: 2),

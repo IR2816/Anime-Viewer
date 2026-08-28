@@ -51,6 +51,8 @@ class AnimeApiService extends ChangeNotifier {
   Future<void>? _restoreRateLimitFuture;
   DateTime? _serverCooldownUntil;
   DateTime? _localRequestGateUntil;
+  int _cacheHits = 0;
+  int _networkRequestsThisSession = 0;
 
   @visibleForTesting
   set httpClientForTesting(http.Client client) => _httpClient = client;
@@ -64,6 +66,8 @@ class AnimeApiService extends ChangeNotifier {
     _restoreRateLimitFuture = null;
     _serverCooldownUntil = null;
     _localRequestGateUntil = null;
+    _cacheHits = 0;
+    _networkRequestsThisSession = 0;
   }
 
   @visibleForTesting
@@ -193,6 +197,8 @@ class AnimeApiService extends ChangeNotifier {
   }
 
   int get cacheSize => _cache.length;
+  int get cacheHits => _cacheHits;
+  int get networkRequestsThisSession => _networkRequestsThisSession;
 
   Future<AnimeDetail> getDetailForProvider(
     String animeId, {
@@ -814,6 +820,8 @@ class AnimeApiService extends ChangeNotifier {
 
     final cached = _cache[fullUrl];
     if (!forceRefresh && cached != null && !cached.isExpired(cacheTtl)) {
+      _cacheHits++;
+      _safeNotifyListeners();
       if (kDebugMode) {
         print('[API CACHE HIT - 0 Rate Limit Cost] $fullUrl');
       }
@@ -855,6 +863,8 @@ class AnimeApiService extends ChangeNotifier {
 
   Future<dynamic> _performFetch(String fullUrl) async {
     await _enforceRateLimit();
+    _networkRequestsThisSession++;
+    final provider = _providerFromUrl(fullUrl);
 
     if (kDebugMode) {
       print(
@@ -881,6 +891,7 @@ class AnimeApiService extends ChangeNotifier {
           );
         }
         _cache[fullUrl] = CacheEntry(data: decoded, timestamp: DateTime.now());
+        await _storage.recordProviderRequest(provider, success: true);
         _safeNotifyListeners();
         return decoded;
       } else if (response.statusCode == 429) {
@@ -900,6 +911,11 @@ class AnimeApiService extends ChangeNotifier {
         );
       }
     } catch (e) {
+      await _storage.recordProviderRequest(
+        provider,
+        success: false,
+        error: readableError(e),
+      );
       if (kDebugMode) {
         print('[API ERROR] $fullUrl : $e');
       }
@@ -909,6 +925,20 @@ class AnimeApiService extends ChangeNotifier {
       }
       rethrow;
     }
+  }
+
+  String _providerFromUrl(String fullUrl) {
+    final path = Uri.tryParse(fullUrl)?.path ?? '';
+    for (final provider in AnimeProviders.selectable) {
+      if (provider.id == 'otakudesu') continue;
+      final marker = '/anime/${provider.id}/';
+      if (path.startsWith(marker) ||
+          path == marker.substring(0, marker.length - 1)) {
+        return provider.id;
+      }
+    }
+    if (path.startsWith('/anime/stream/')) return 'stream';
+    return AnimeProviders.fallbackId;
   }
 
   // ==========================================

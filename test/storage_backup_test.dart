@@ -81,4 +81,35 @@ void main() {
 
     expect(storage.getSearchHistory(), ['Naruto']);
   });
+
+  test('preferensi player dan pencarian koleksi tetap sepenuhnya lokal', () async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = StorageService();
+    await storage.init();
+
+    final anime = AnimeItem(
+      title: 'Judul Lokal Spesial',
+      poster: 'poster.jpg',
+      animeId: 'lokal-1',
+      provider: 'donghua',
+    );
+    await storage.toggleWatchLater(anime);
+    await storage.setAutoplayNext(true);
+    await storage.savePreferredServer('donghua', 'Server Cepat');
+    await storage.recordProviderRequest('donghua', success: true);
+    await storage.recordProviderRequest(
+      'donghua',
+      success: false,
+      error: 'Timeout aman',
+    );
+
+    expect(storage.searchLocalAnime('lokal').single.animeId, 'lokal-1');
+    expect(storage.getAutoplayNext(), isTrue);
+    expect(storage.getPreferredServer('donghua'), 'Server Cepat');
+    expect(storage.getProviderHealth()['donghua']?['successes'], 1);
+    expect(storage.getProviderHealth()['donghua']?['failures'], 1);
+    expect(storage.getProviderHealth()['donghua']?['lastError'], 'Timeout aman');
+
+    await storage.clearWatchLater();
+  });
 }

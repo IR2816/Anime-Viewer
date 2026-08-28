@@ -324,6 +324,21 @@ class _ProviderTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final health = StorageService().getProviderHealth()[provider.id];
+    final successes = (health?['successes'] as num?)?.toInt() ?? 0;
+    final failures = (health?['failures'] as num?)?.toInt() ?? 0;
+    final healthLabel = health == null
+        ? null
+        : failures >= 3 && failures > successes
+        ? 'SERING GAGAL'
+        : failures > 0
+        ? 'DIPANTAU'
+        : 'NORMAL';
+    final healthColor = healthLabel == 'SERING GAGAL'
+        ? Colors.redAccent
+        : healthLabel == 'DIPANTAU'
+        ? Colors.orangeAccent
+        : Colors.greenAccent;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
@@ -384,6 +399,8 @@ class _ProviderTile extends StatelessWidget {
                 spacing: 5,
                 runSpacing: 5,
                 children: [
+                  if (healthLabel != null)
+                    _TinyBadge(label: healthLabel, color: healthColor),
                   if (provider.supportsHome) const _TinyBadge(label: 'Home'),
                   if (provider.supportsSearch) const _TinyBadge(label: 'Cari'),
                   if (provider.supportsStreaming)

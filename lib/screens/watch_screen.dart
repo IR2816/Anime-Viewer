@@ -48,6 +48,8 @@ class _WatchScreenState extends State<WatchScreen> {
   Duration _lastPlaybackDuration = Duration.zero;
   DateTime? _lastProgressSavedAt;
   WatchHistoryItem? _initialHistory;
+  final Set<String> _failedServers = {};
+  bool _recoveringPlayer = false;
 
   @override
   void initState() {
@@ -97,15 +99,23 @@ class _WatchScreenState extends State<WatchScreen> {
       _streamData = stream;
       _currentStreamUrl = stream.defaultStreamingUrl ?? stream.streamUrl;
 
-      // Select first server as default if available
-      if (stream.qualities.isNotEmpty &&
-          stream.qualities.first.serverList.isNotEmpty) {
-        final firstServer = stream.qualities.first.serverList.first;
-        _currentQuality = stream.qualities.first.title;
-        _currentServerName = firstServer.title;
-        if (firstServer.directUrl != null &&
-            firstServer.directUrl!.isNotEmpty) {
-          _currentStreamUrl = firstServer.directUrl;
+      final choices = _serverChoices(stream);
+      if (choices.isNotEmpty) {
+        final preferred = _storage.getPreferredServer(widget.provider);
+        final selected = choices.firstWhere(
+          (choice) => choice.$2.title == preferred,
+          orElse: () => choices.first,
+        );
+        _currentQuality = selected.$1;
+        _currentServerName = selected.$2.title;
+        if (selected.$2.directUrl?.isNotEmpty == true) {
+          _currentStreamUrl = selected.$2.directUrl;
+        } else if (selected.$2.serverId.isNotEmpty && preferred != null) {
+          final resolved = await _apiService.getServerStreamUrl(
+            selected.$2.serverId,
+            provider: widget.provider,
+          );
+          if (resolved?.isNotEmpty == true) _currentStreamUrl = resolved;
         }
       }
 
@@ -146,6 +156,7 @@ class _WatchScreenState extends State<WatchScreen> {
 
     if (server.directUrl != null && server.directUrl!.isNotEmpty) {
       setState(() => _currentStreamUrl = server.directUrl);
+      await _storage.savePreferredServer(widget.provider, server.title);
       return;
     }
 
@@ -156,7 +167,102 @@ class _WatchScreenState extends State<WatchScreen> {
       );
       if (url != null && mounted) {
         setState(() => _currentStreamUrl = url);
+        await _storage.savePreferredServer(widget.provider, server.title);
       }
+    }
+  }
+
+  List<(String, StreamServer)> _serverChoices([EpisodeStreamData? data]) => [
+    for (final quality in (data ?? _streamData)?.qualities ?? <StreamQuality>[])
+      for (final server in quality.serverList) (quality.title, server),
+  ];
+
+  String _serverKey(StreamServer server) =>
+      '${server.title}::${server.serverId}::${server.directUrl ?? ''}';
+
+  Future<void> _recoverPlayer(String message) async {
+    if (_recoveringPlayer || !mounted) return;
+    _recoveringPlayer = true;
+    final currentName = _currentServerName;
+    for (final choice in _serverChoices()) {
+      if (choice.$2.title == currentName) {
+        _failedServers.add(_serverKey(choice.$2));
+      }
+    }
+    final candidates = _serverChoices()
+        .where((choice) => !_failedServers.contains(_serverKey(choice.$2)))
+        .toList();
+    if (candidates.isEmpty) {
+      _recoveringPlayer = false;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$message Tidak ada server cadangan lagi.')),
+        );
+      }
+      return;
+    }
+    final next = candidates.first;
+    _failedServers.add(_serverKey(next.$2));
+    try {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$message Mencoba ${next.$2.title}…')),
+        );
+        setState(() => _currentQuality = next.$1);
+      }
+      await _changeServer(next.$2);
+    } catch (_) {
+      _recoveringPlayer = false;
+      await _recoverPlayer('Server ${next.$2.title} juga gagal.');
+      return;
+    }
+    _recoveringPlayer = false;
+  }
+
+  EpisodeItem? get _nextEpisode {
+    final episodes = _availableEpisodes;
+    final currentIndex = episodes.indexWhere(
+      (episode) => episode.episodeId == widget.episodeSlug,
+    );
+    if (currentIndex < 0) return null;
+    final currentNumber = episodes[currentIndex].eps;
+    if (currentNumber != null) {
+      final newer =
+          episodes
+              .where((episode) => episode.eps != null)
+              .where((episode) => episode.eps! > currentNumber)
+              .toList()
+            ..sort((a, b) => a.eps!.compareTo(b.eps!));
+      if (newer.isNotEmpty) return newer.first;
+    }
+    return currentIndex + 1 < episodes.length
+        ? episodes[currentIndex + 1]
+        : null;
+  }
+
+  void _openEpisode(EpisodeItem episode) {
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => WatchScreen(
+          episodeSlug: episode.episodeId,
+          animeTitle: widget.animeTitle,
+          poster: widget.poster,
+          animeSlug: widget.animeSlug,
+          provider: widget.provider,
+        ),
+      ),
+    );
+  }
+
+  void _onPlaybackCompleted() {
+    _saveWatchProgress(
+      position: _lastPlaybackDuration,
+      duration: _lastPlaybackDuration,
+    );
+    final next = _nextEpisode;
+    if (_storage.getAutoplayNext() && next != null && mounted) {
+      _openEpisode(next);
     }
   }
 
@@ -400,6 +506,9 @@ class _WatchScreenState extends State<WatchScreen> {
   }
 
   String get _seriesSummary {
+    if (widget.animeSlug == null && _animeDetail == null) {
+      return 'Video standalone • ${widget.provider.toUpperCase()}';
+    }
     final total = _animeDetail?.totalEpisodes?.trim();
     if (total != null && total.isNotEmpty && total != '0') {
       return '$total Episode • ${widget.provider.toUpperCase()}';
@@ -494,6 +603,8 @@ class _WatchScreenState extends State<WatchScreen> {
               currentQualityName: _currentQuality,
               onServerSelected: _changeServer,
               onPlaybackProgress: _onPlaybackProgress,
+              onPlaybackCompleted: _onPlaybackCompleted,
+              onPlaybackError: _recoverPlayer,
               initialPosition: _lastPlaybackPosition,
             ),
 
@@ -551,6 +662,12 @@ class _WatchScreenState extends State<WatchScreen> {
                               widget.provider.toUpperCase(),
                               AppTheme.ytRed,
                             ),
+                            if (widget.animeSlug == null)
+                              _buildMetaBadge(
+                                Icons.movie_filter_outlined,
+                                'STANDALONE',
+                                Colors.purpleAccent,
+                              ),
                             if (_currentQuality != null)
                               _buildMetaBadge(
                                 Icons.high_quality,
@@ -630,6 +747,16 @@ class _WatchScreenState extends State<WatchScreen> {
                                             .toggleLike(
                                               widget.episodeSlug,
                                               provider: widget.provider,
+                                              item: AnimeItem(
+                                                title:
+                                                    _streamData?.title ??
+                                                    widget.animeTitle,
+                                                poster: widget.poster,
+                                                animeId: _seriesId,
+                                                directEpisodeId:
+                                                    widget.episodeSlug,
+                                                provider: widget.provider,
+                                              ),
                                             );
                                         if (!context.mounted) return;
                                         setState(() {});
@@ -819,44 +946,45 @@ class _WatchScreenState extends State<WatchScreen> {
                                 ),
                               ),
                               // Subscribe Button (Ikuti)
-                              ElevatedButton(
-                                onPressed: () async {
-                                  if (widget.animeSlug != null) {
-                                    final item = AnimeItem(
-                                      title: widget.animeTitle,
-                                      poster: widget.poster,
-                                      animeId: widget.animeSlug!,
-                                      provider: widget.provider,
-                                    );
-                                    await _storage.toggleSubscription(item);
-                                    setState(() {});
-                                  }
-                                },
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: isSubscribed
-                                      ? AppTheme.ytChipBackground
-                                      : AppTheme.ytRed,
-                                  foregroundColor: isSubscribed
-                                      ? AppTheme.ytTextPrimary
-                                      : Colors.white,
-                                  elevation: 0,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 0,
+                              if (widget.animeSlug != null)
+                                ElevatedButton(
+                                  onPressed: () async {
+                                    if (widget.animeSlug != null) {
+                                      final item = AnimeItem(
+                                        title: widget.animeTitle,
+                                        poster: widget.poster,
+                                        animeId: widget.animeSlug!,
+                                        provider: widget.provider,
+                                      );
+                                      await _storage.toggleSubscription(item);
+                                      setState(() {});
+                                    }
+                                  },
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: isSubscribed
+                                        ? AppTheme.ytChipBackground
+                                        : AppTheme.ytRed,
+                                    foregroundColor: isSubscribed
+                                        ? AppTheme.ytTextPrimary
+                                        : Colors.white,
+                                    elevation: 0,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 0,
+                                    ),
+                                    minimumSize: const Size(0, 36),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(18),
+                                    ),
                                   ),
-                                  minimumSize: const Size(0, 36),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(18),
+                                  child: Text(
+                                    isSubscribed ? 'Mengikuti' : 'Ikuti',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13,
+                                    ),
                                   ),
                                 ),
-                                child: Text(
-                                  isSubscribed ? 'Mengikuti' : 'Ikuti',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              ),
                             ],
                           ),
                         ),
@@ -977,7 +1105,6 @@ class _WatchScreenState extends State<WatchScreen> {
                         // Episode Selector Shelf (Horizontal pills)
                         if (_availableEpisodes.isNotEmpty) ...[
                           Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               const Text(
                                 'Episode lainnya',
@@ -987,6 +1114,13 @@ class _WatchScreenState extends State<WatchScreen> {
                                   color: AppTheme.ytTextPrimary,
                                 ),
                               ),
+                              const Spacer(),
+                              if (_nextEpisode != null)
+                                TextButton.icon(
+                                  onPressed: () => _openEpisode(_nextEpisode!),
+                                  icon: const Icon(Icons.skip_next, size: 18),
+                                  label: const Text('Berikutnya'),
+                                ),
                               Text(
                                 '${_availableEpisodes.length} Episode',
                                 style: const TextStyle(
@@ -995,6 +1129,23 @@ class _WatchScreenState extends State<WatchScreen> {
                                 ),
                               ),
                             ],
+                          ),
+                          SwitchListTile.adaptive(
+                            contentPadding: EdgeInsets.zero,
+                            dense: true,
+                            value: _storage.getAutoplayNext(),
+                            activeTrackColor: AppTheme.ytRed,
+                            title: const Text(
+                              'Putar episode berikutnya otomatis',
+                              style: TextStyle(
+                                color: AppTheme.ytTextSecondary,
+                                fontSize: 12,
+                              ),
+                            ),
+                            onChanged: (value) async {
+                              await _storage.setAutoplayNext(value);
+                              if (mounted) setState(() {});
+                            },
                           ),
                           const SizedBox(height: 10),
                           SizedBox(
@@ -1006,26 +1157,21 @@ class _WatchScreenState extends State<WatchScreen> {
                                 final ep = _availableEpisodes[index];
                                 final isCurrent =
                                     ep.episodeId == widget.episodeSlug;
+                                final watched = _storage.getHistory().where(
+                                  (item) =>
+                                      item.episodeId == ep.episodeId &&
+                                      item.provider == widget.provider,
+                                );
+                                final history = watched.isEmpty
+                                    ? null
+                                    : watched.first;
 
                                 return Container(
                                   margin: const EdgeInsets.only(right: 8),
                                   child: InkWell(
                                     borderRadius: BorderRadius.circular(8),
                                     onTap: () {
-                                      if (!isCurrent) {
-                                        Navigator.pushReplacement(
-                                          context,
-                                          MaterialPageRoute(
-                                            builder: (context) => WatchScreen(
-                                              episodeSlug: ep.episodeId,
-                                              animeTitle: widget.animeTitle,
-                                              poster: widget.poster,
-                                              animeSlug: widget.animeSlug,
-                                              provider: widget.provider,
-                                            ),
-                                          ),
-                                        );
-                                      }
+                                      if (!isCurrent) _openEpisode(ep);
                                     },
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
@@ -1045,17 +1191,33 @@ class _WatchScreenState extends State<WatchScreen> {
                                         ),
                                       ),
                                       child: Center(
-                                        child: Text(
-                                          ep.eps != null
-                                              ? 'Ep ${ep.eps}'
-                                              : ep.title,
-                                          style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.bold,
-                                            color: isCurrent
-                                                ? Colors.white
-                                                : AppTheme.ytTextPrimary,
-                                          ),
+                                        child: Row(
+                                          children: [
+                                            if (history != null) ...[
+                                              Icon(
+                                                history.isCompleted
+                                                    ? Icons.check_circle
+                                                    : Icons.timelapse,
+                                                size: 13,
+                                                color: history.isCompleted
+                                                    ? Colors.greenAccent
+                                                    : AppTheme.ytRed,
+                                              ),
+                                              const SizedBox(width: 5),
+                                            ],
+                                            Text(
+                                              ep.eps != null
+                                                  ? 'Ep ${ep.eps}'
+                                                  : ep.title,
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.bold,
+                                                color: isCurrent
+                                                    ? Colors.white
+                                                    : AppTheme.ytTextPrimary,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
                                     ),

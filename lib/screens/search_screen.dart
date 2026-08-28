@@ -377,6 +377,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   Widget _buildSuggestions(List<String> history) {
     final suggestions = _localSuggestions(history);
+    final localItems = _storage.searchLocalAnime(_draftQuery);
     return ListView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.only(top: 8, bottom: 24),
@@ -389,6 +390,11 @@ class _SearchScreenState extends State<SearchScreen> {
               style: TextStyle(color: AppTheme.ytTextSecondary, fontSize: 12),
             ),
           ),
+        if (localItems.isNotEmpty) ...[
+          const _SectionTitle(title: 'Dari perangkat ini • tanpa API'),
+          ...localItems.take(6).map((item) => AnimeVideoCard(item: item)),
+          const Divider(height: 24),
+        ],
         if (suggestions.isNotEmpty) ...[
           const _SectionTitle(title: 'Saran lokal'),
           ...suggestions.map(
@@ -415,7 +421,7 @@ class _SearchScreenState extends State<SearchScreen> {
               onTap: () => _performSearch(query),
             ),
           ),
-        ] else
+        ] else if (localItems.isEmpty)
           const _SearchMessage(
             icon: Icons.manage_search,
             title: 'Tekan tombol cari',

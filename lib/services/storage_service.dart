@@ -32,6 +32,7 @@ class StorageService extends ChangeNotifier {
   static const String _keyHistory = 'yt_watch_history';
   static const String _keyWatchLater = 'yt_watch_later';
   static const String _keyLiked = 'yt_liked_items';
+  static const String _keyLikedMetadata = 'yt_liked_metadata';
   static const String _keyProvider = 'yt_selected_provider';
   static const String _keyAdultContentAcknowledged =
       'yt_adult_content_acknowledged';
@@ -39,6 +40,9 @@ class StorageService extends ChangeNotifier {
   static const String _keyRateLimitNoticeAcknowledged =
       'yt_rate_limit_notice_acknowledged';
   static const String _keyApiRequestTimestamps = 'yt_api_request_timestamps';
+  static const String _keyPreferredServers = 'yt_preferred_servers';
+  static const String _keyAutoplayNext = 'yt_autoplay_next';
+  static const String _keyProviderHealth = 'yt_provider_health';
 
   static const String backupFormat = 'animetube-local-backup';
   static const int backupVersion = 1;
@@ -214,6 +218,12 @@ class StorageService extends ChangeNotifier {
     return added;
   }
 
+  Future<void> clearWatchLater() async {
+    if (!_isInitialized) await init();
+    await _prefs.remove(_keyWatchLater);
+    notifyListeners();
+  }
+
   // ==========================================
   // LIKED ITEMS (DISUKAI)
   // ==========================================
@@ -233,7 +243,26 @@ class StorageService extends ChangeNotifier {
         (provider == 'otakudesu' && liked.contains(id));
   }
 
-  Future<bool> toggleLike(String id, {String provider = 'otakudesu'}) async {
+  List<AnimeItem> getLikedItems() {
+    if (!_isInitialized) return [];
+    final raw = _prefs.getStringList(_keyLikedMetadata) ?? [];
+    return raw
+        .map((value) {
+          try {
+            return AnimeItem.fromJson(json.decode(value));
+          } catch (_) {
+            return null;
+          }
+        })
+        .whereType<AnimeItem>()
+        .toList();
+  }
+
+  Future<bool> toggleLike(
+    String id, {
+    String provider = 'otakudesu',
+    AnimeItem? item,
+  }) async {
     if (!_isInitialized) await init();
     List<String> liked = getLikedIds();
     final key = _likedKey(id, provider);
@@ -246,7 +275,18 @@ class StorageService extends ChangeNotifier {
       liked.add(key);
       isNowLiked = true;
     }
+    final metadata = getLikedItems()
+      ..removeWhere(
+        (entry) =>
+            entry.provider == provider &&
+            (entry.directEpisodeId ?? entry.animeId) == id,
+      );
+    if (isNowLiked && item != null) metadata.insert(0, item);
     await _prefs.setStringList(_keyLiked, liked);
+    await _prefs.setStringList(
+      _keyLikedMetadata,
+      metadata.map((entry) => json.encode(entry.toJson())).toList(),
+    );
     notifyListeners();
     return isNowLiked;
   }
@@ -329,6 +369,110 @@ class StorageService extends ChangeNotifier {
   }
 
   // ==========================================
+  // PLAYER & LOCAL API DIAGNOSTICS
+  // ==========================================
+
+  bool getAutoplayNext() {
+    if (!_isInitialized) return false;
+    return _prefs.getBool(_keyAutoplayNext) ?? false;
+  }
+
+  Future<void> setAutoplayNext(bool enabled) async {
+    if (!_isInitialized) await init();
+    await _prefs.setBool(_keyAutoplayNext, enabled);
+    notifyListeners();
+  }
+
+  Map<String, String> _preferredServers() {
+    if (!_isInitialized) return {};
+    final raw = _prefs.getString(_keyPreferredServers);
+    if (raw == null) return {};
+    try {
+      return Map<String, String>.from(json.decode(raw) as Map);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  String? getPreferredServer(String provider) => _preferredServers()[provider];
+
+  Future<void> savePreferredServer(String provider, String serverTitle) async {
+    if (!_isInitialized) await init();
+    final values = _preferredServers()..[provider] = serverTitle;
+    await _prefs.setString(_keyPreferredServers, json.encode(values));
+    notifyListeners();
+  }
+
+  Map<String, Map<String, dynamic>> getProviderHealth() {
+    if (!_isInitialized) return {};
+    final raw = _prefs.getString(_keyProviderHealth);
+    if (raw == null) return {};
+    try {
+      final decoded = json.decode(raw) as Map;
+      return decoded.map(
+        (key, value) =>
+            MapEntry(key.toString(), Map<String, dynamic>.from(value as Map)),
+      );
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> recordProviderRequest(
+    String provider, {
+    required bool success,
+    String? error,
+  }) async {
+    if (!_isInitialized) await init();
+    final health = getProviderHealth();
+    final current = health[provider] ?? <String, dynamic>{};
+    final successes = (current['successes'] as num?)?.toInt() ?? 0;
+    final failures = (current['failures'] as num?)?.toInt() ?? 0;
+    health[provider] = <String, dynamic>{
+      'successes': success ? successes + 1 : successes,
+      'failures': success ? failures : failures + 1,
+      'lastSuccess': success
+          ? DateTime.now().toIso8601String()
+          : current['lastSuccess'],
+      'lastFailure': success
+          ? current['lastFailure']
+          : DateTime.now().toIso8601String(),
+      'lastError': success ? null : (error ?? 'Request gagal'),
+    };
+    await _prefs.setString(_keyProviderHealth, json.encode(health));
+    notifyListeners();
+  }
+
+  List<AnimeItem> searchLocalAnime(String query) {
+    final normalized = query.trim().toLowerCase();
+    if (normalized.length < 2) return [];
+    final indexed = <String, AnimeItem>{};
+    void add(AnimeItem item) {
+      if (!item.title.toLowerCase().contains(normalized)) return;
+      indexed['${item.provider}::${item.animeId}'] = item;
+    }
+
+    for (final item in getSubscriptions()) {
+      add(item);
+    }
+    for (final item in getWatchLater()) {
+      add(item);
+    }
+    for (final item in getHistory()) {
+      add(
+        AnimeItem(
+          title: item.animeTitle,
+          poster: item.poster,
+          animeId: item.animeId,
+          directEpisodeId: item.episodeId,
+          provider: item.provider,
+        ),
+      );
+    }
+    return indexed.values.toList();
+  }
+
+  // ==========================================
   // SEARCH HISTORY
   // ==========================================
 
@@ -382,10 +526,13 @@ class StorageService extends ChangeNotifier {
         'history': getHistory().map((item) => item.toJson()).toList(),
         'watchLater': getWatchLater().map((item) => item.toJson()).toList(),
         'likedIds': getLikedIds(),
+        'likedItems': getLikedItems().map((item) => item.toJson()).toList(),
         'selectedProvider': getSelectedProvider(),
         'adultContentAcknowledged': hasAcknowledgedAdultContent(),
         'searchHistory': getSearchHistory(),
         'rateLimitNoticeAcknowledged': hasAcknowledgedRateLimitNotice(),
+        'autoplayNext': getAutoplayNext(),
+        'preferredServers': _preferredServers(),
       },
     };
     return const JsonEncoder.withIndent('  ').convert(payload);
@@ -434,6 +581,9 @@ class StorageService extends ChangeNotifier {
     final liked = data['likedIds'] is List
         ? (data['likedIds'] as List).map((item) => item.toString()).toList()
         : <String>[];
+    final likedItems = objectList(
+      data['likedItems'],
+    ).map(AnimeItem.fromJson).toList();
     final searchHistory = data['searchHistory'] is List
         ? (data['searchHistory'] as List)
               .map((item) => item.toString().trim())
@@ -467,12 +617,25 @@ class StorageService extends ChangeNotifier {
         watchLater.map((item) => json.encode(item.toJson())).toList(),
       ),
       _prefs.setStringList(_keyLiked, liked),
+      _prefs.setStringList(
+        _keyLikedMetadata,
+        likedItems.map((item) => json.encode(item.toJson())).toList(),
+      ),
       _prefs.setString(_keyProvider, validProvider),
       _prefs.setBool(_keyAdultContentAcknowledged, adultContentAcknowledged),
       _prefs.setStringList(_keySearchHistory, searchHistory),
       _prefs.setBool(
         _keyRateLimitNoticeAcknowledged,
         data['rateLimitNoticeAcknowledged'] == true,
+      ),
+      _prefs.setBool(_keyAutoplayNext, data['autoplayNext'] == true),
+      _prefs.setString(
+        _keyPreferredServers,
+        json.encode(
+          data['preferredServers'] is Map
+              ? Map<String, dynamic>.from(data['preferredServers'] as Map)
+              : <String, dynamic>{},
+        ),
       ),
     ]);
     notifyListeners();

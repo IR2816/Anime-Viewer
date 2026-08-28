@@ -30,6 +30,8 @@ Tindakan episode tidak boleh menjadi notifikasi palsu: Like menyimpan status lok
 
 Detail episode memakai badge provider/kualitas/server, judul dengan hierarki kuat, kartu seri yang tidak menampilkan jumlah episode `0`, tindakan horizontal yang aman di layar kecil, dan kartu "Tentang Episode" yang mengambil skor, status, sinopsis, serta genre dari `AnimeDetail`. Jika detail sudah selesai dimuat tetapi rekomendasi kosong, tampilkan empty state, bukan loading tanpa akhir.
 
+Player menyimpan nama server pilihan terakhir per provider melalui `StorageService`. Kegagalan main-frame WebView atau error native player dapat memicu percobaan server cadangan yang belum gagal; jangan melakukan probe/ping server di latar belakang. Autoplay episode berikutnya bersifat opt-in, hanya memakai daftar episode yang sudah dimuat, dan status selesai ditentukan pada progress minimal 90%. Konten tanpa `animeSlug` diperlakukan sebagai video standalone, bukan seri palsu.
+
 ## Provider dan kontrak data
 
 Provider selectable: `otakudesu`, `samehadaku`, `donghua`, `animasu`, `anoboy`, `oploverz`, `stream`, `animekuindo`, `donghub`, `animekompi`, `winbu`, dan `nekopoi`. Sumber tersimpan pada `yt_selected_provider` dan selalu divalidasi melalui `AnimeProviders`; nilai lama/tidak dikenal kembali ke `otakudesu`. Semua `AnimeItem`, `AnimeDetail`, `EpisodeItem`, `EpisodeStreamData`, dan `WatchHistoryItem` membawa field `provider`; field itu wajib diteruskan antar-screen dan saat disimpan. `animeId` maupun `episodeId` hanya unik dalam provider-nya.
@@ -70,6 +72,8 @@ Feed Beranda memakai infinite scroll hibrida. Sepuluh item dari respons yang sud
 Backup lokal memakai envelope `animetube-local-backup` versi 1 dan dapat disalin/dipulihkan melalui clipboard dari tab Anda. Restore mengganti data lokal setelah konfirmasi, memvalidasi format/versi, membatasi panjang history/search, dan tidak menyertakan credential, cache API, maupun timestamp limiter sementara.
 
 Pada penggunaan pertama, `MainNavigationScreen` menampilkan dialog wajib tentang batas API 50 request per menit, risiko tiga peringatan sebelum ban permanen, serta tautan Telegram dan halaman kontak. Status "Saya Mengerti" disimpan agar dialog tidak berulang.
+
+Pencarian lokal memeriksa Koleksi, Tonton Nanti, dan riwayat sebelum pengguna mengirim pencarian API. Statistik kesehatan provider hanya dibentuk dari request nyata pengguna dan tidak boleh menambah health-check jaringan. Statistik sesi, preferensi server, setting autoplay, metadata Like, dan laporan diagnostik harus tetap lokal; laporan yang disalin tidak boleh memuat token, credential, isi respons API, atau URL stream.
 
 ## Konvensi UI dan batasan
 

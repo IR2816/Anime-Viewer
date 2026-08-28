@@ -17,6 +17,8 @@ class VideoPlayerEmbed extends StatefulWidget {
   final String? currentServerName;
   final String? currentQualityName;
   final void Function(Duration position, Duration duration)? onPlaybackProgress;
+  final VoidCallback? onPlaybackCompleted;
+  final void Function(String message)? onPlaybackError;
   final Duration initialPosition;
 
   const VideoPlayerEmbed({
@@ -28,6 +30,8 @@ class VideoPlayerEmbed extends StatefulWidget {
     this.currentServerName,
     this.currentQualityName,
     this.onPlaybackProgress,
+    this.onPlaybackCompleted,
+    this.onPlaybackError,
     this.initialPosition = Duration.zero,
   });
 
@@ -48,6 +52,9 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
   Uri? _webInitialUri;
   bool _webInitialLoadFinished = false;
   int _blockedNavigationCount = 0;
+  bool _completionReported = false;
+  bool _webErrorReported = false;
+  bool _nativeErrorReported = false;
 
   // ── Player mode
   _PlayerMode _mode = _PlayerMode.placeholder;
@@ -87,10 +94,23 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
 
   void _reportPlaybackProgress() {
     final controller = _videoController;
-    if (controller == null || !controller.value.isInitialized) return;
+    if (controller == null) return;
+    if (controller.value.hasError && !_nativeErrorReported) {
+      _nativeErrorReported = true;
+      widget.onPlaybackError?.call(
+        'Player native berhenti karena server gagal.',
+      );
+      return;
+    }
+    if (!controller.value.isInitialized) return;
     final duration = controller.value.duration;
     if (duration <= Duration.zero) return;
     widget.onPlaybackProgress?.call(controller.value.position, duration);
+    if (!_completionReported &&
+        controller.value.position >= duration - const Duration(seconds: 2)) {
+      _completionReported = true;
+      widget.onPlaybackCompleted?.call();
+    }
   }
 
   void _initPlayer(String url) {
@@ -110,6 +130,8 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
       _mode = _PlayerMode.native;
       _isNativeLoading = true;
       _nativeError = null;
+      _completionReported = false;
+      _nativeErrorReported = false;
     });
 
     try {
@@ -191,6 +213,7 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
       _mode = _PlayerMode.webview;
       _webLoading = true;
       _blockedNavigationCount = 0;
+      _webErrorReported = false;
     });
 
     try {
@@ -212,8 +235,12 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
               );
               if (mounted) setState(() => _webLoading = false);
             },
-            onWebResourceError: (_) {
+            onWebResourceError: (error) {
               if (mounted) setState(() => _webLoading = false);
+              if (error.isForMainFrame == true && !_webErrorReported) {
+                _webErrorReported = true;
+                widget.onPlaybackError?.call('Server embed gagal dimuat.');
+              }
             },
             onNavigationRequest: (request) {
               final requestedUri = Uri.tryParse(request.url);
