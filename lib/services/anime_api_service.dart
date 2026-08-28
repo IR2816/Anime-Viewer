@@ -207,8 +207,16 @@ class AnimeApiService extends ChangeNotifier {
 
   Future<Map<String, List<AnimeItem>>> getHomeForProvider(
     String provider, {
+    int page = 1,
     bool forceRefresh = false,
   }) async {
+    if (page > 1 && !AnimeProviders.byId(provider).supportsHomePagination) {
+      return const {
+        'primary': <AnimeItem>[],
+        'secondary': <AnimeItem>[],
+        'featured': <AnimeItem>[],
+      };
+    }
     if (provider == 'otakudesu') {
       final result = await getOtakudesuHome(forceRefresh: forceRefresh);
       final primary = (result['ongoing'] as List<AnimeItem>?) ?? [];
@@ -228,7 +236,10 @@ class AnimeApiService extends ChangeNotifier {
       };
     }
     if (provider == 'donghua') {
-      final result = await getDonghuaHome(forceRefresh: forceRefresh);
+      final result = await getDonghuaHome(
+        page: page,
+        forceRefresh: forceRefresh,
+      );
       return {
         'primary': result,
         'secondary': const [],
@@ -237,7 +248,7 @@ class AnimeApiService extends ChangeNotifier {
     }
 
     final config = _selectableProvider(provider);
-    final path = config.homePath();
+    final path = config.homePath(page: page);
     if (path == null) {
       throw AnimeApiException('${config.name} tidak menyediakan halaman home.');
     }
@@ -269,7 +280,6 @@ class AnimeApiService extends ChangeNotifier {
 
     void visit(dynamic value, String label, int depth) {
       if (depth > 4) return;
-      if (provider == 'nekopoi' && label.contains('latest_jav')) return;
       if (value is List) {
         final parsed = <AnimeItem>[];
         for (final rawItem in value) {
@@ -280,7 +290,7 @@ class AnimeApiService extends ChangeNotifier {
             continue;
           }
           final item = AnimeItem.fromJson(
-            _normalizeProviderAnimeMap(provider, itemMap),
+            _normalizeProviderAnimeMap(provider, itemMap, sectionLabel: label),
             provider: provider,
           );
           if (item.animeId.isEmpty) continue;
@@ -601,8 +611,9 @@ class AnimeApiService extends ChangeNotifier {
 
   Map<String, dynamic> _normalizeProviderAnimeMap(
     String provider,
-    Map<String, dynamic> map,
-  ) {
+    Map<String, dynamic> map, {
+    String? sectionLabel,
+  }) {
     const episodeFeedProviders = {
       'anoboy',
       'oploverz',
@@ -618,6 +629,17 @@ class AnimeApiService extends ChangeNotifier {
       final seriesSlug = normalized['series_slug']?.toString();
       if (seriesSlug != null && seriesSlug.isNotEmpty) {
         normalized['slug'] = seriesSlug;
+        return normalized;
+      }
+      final originalSlug = normalized['slug']?.toString() ?? '';
+      final label = sectionLabel?.toLowerCase() ?? '';
+      final isEpisodeItem =
+          label.contains('latest_episode') ||
+          label.contains('latest_hentai') ||
+          label.contains('latest_jav') ||
+          RegExp(r'-episode-\d+', caseSensitive: false).hasMatch(originalSlug);
+      if (isEpisodeItem && originalSlug.isNotEmpty) {
+        normalized['directEpisodeId'] = originalSlug;
         return normalized;
       }
     }
@@ -663,7 +685,8 @@ class AnimeApiService extends ChangeNotifier {
     }
     if (label.contains('completed') ||
         label.contains('movie') ||
-        label.contains('film')) {
+        label.contains('film') ||
+        label.contains('latest_jav')) {
       return 'secondary';
     }
     return 'primary';

@@ -22,6 +22,9 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   final _apiService = AnimeApiService();
   final _storage = StorageService();
+  final _scrollController = ScrollController();
+
+  static const _pageRevealSize = 10;
 
   bool _isLoading = true;
   String? _errorMessage;
@@ -30,6 +33,11 @@ class _HomeScreenState extends State<HomeScreen> {
   List<AnimeItem> _completedList = [];
   List<AnimeItem> _filteredList = [];
   List<AnimeItem> _shortsList = [];
+  int _visibleItemCount = _pageRevealSize;
+  int _nextPage = 2;
+  bool _isLoadingMore = false;
+  bool _hasMoreRemote = true;
+  String? _loadMoreError;
   int _loadGeneration = 0;
   int _categoryGeneration = 0;
 
@@ -63,6 +71,7 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _storage.addListener(_onLocalDataChanged);
+    _scrollController.addListener(_onScroll);
     _fetchHomeData();
   }
 
@@ -71,6 +80,9 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadGeneration++;
     _categoryGeneration++;
     _storage.removeListener(_onLocalDataChanged);
+    _scrollController
+      ..removeListener(_onScroll)
+      ..dispose();
     super.dispose();
   }
 
@@ -97,6 +109,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _loadGeneration++;
       _categoryGeneration++;
       _selectedCategory = 'Semua';
+      _resetPagination();
       _fetchHomeData();
     }
   }
@@ -107,6 +120,7 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _resetPagination();
     });
 
     try {
@@ -124,6 +138,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _completedList = result['secondary'] ?? [];
         _shortsList = result['featured'] ?? [];
         _applyFilter(_selectedCategory);
+        _visibleItemCount = _pageRevealSize;
         _isLoading = false;
       });
     } catch (e) {
@@ -141,7 +156,11 @@ class _HomeScreenState extends State<HomeScreen> {
   void _onSelectCategory(String cat) async {
     final generation = ++_categoryGeneration;
     final provider = widget.provider;
-    setState(() => _selectedCategory = cat);
+    setState(() {
+      _selectedCategory = cat;
+      _visibleItemCount = _pageRevealSize;
+      _loadMoreError = null;
+    });
 
     if (cat == 'Semua' ||
         cat == 'Ongoing' ||
@@ -150,6 +169,7 @@ class _HomeScreenState extends State<HomeScreen> {
         cat == 'Lainnya' ||
         cat == 'Populer') {
       _applyFilter(cat);
+      if (mounted) setState(() {});
       return;
     }
 
@@ -166,6 +186,7 @@ class _HomeScreenState extends State<HomeScreen> {
           cat == _selectedCategory) {
         setState(() {
           _filteredList = list;
+          _visibleItemCount = _pageRevealSize;
           _isLoading = false;
         });
       }
@@ -192,6 +213,121 @@ class _HomeScreenState extends State<HomeScreen> {
       // Semua
       _filteredList = [..._ongoingList, ..._completedList];
     }
+  }
+
+  void _resetPagination() {
+    _visibleItemCount = _pageRevealSize;
+    _nextPage = 2;
+    _isLoadingMore = false;
+    _hasMoreRemote = true;
+    _loadMoreError = null;
+  }
+
+  bool get _usesHomeFeed => const {
+    'Semua',
+    'Ongoing',
+    'Terbaru',
+    'Completed',
+    'Lainnya',
+    'Populer',
+  }.contains(_selectedCategory);
+
+  bool get _supportsRemotePagination =>
+      _usesHomeFeed &&
+      AnimeProviders.byId(widget.provider).supportsHomePagination;
+
+  List<AnimeItem> get _visibleItems =>
+      _filteredList.take(_visibleItemCount).toList(growable: false);
+
+  void _onScroll() {
+    if (!_scrollController.hasClients ||
+        _isLoading ||
+        _scrollController.position.extentAfter > 520) {
+      return;
+    }
+    if (_visibleItemCount < _filteredList.length) {
+      setState(() {
+        _visibleItemCount = (_visibleItemCount + _pageRevealSize).clamp(
+          0,
+          _filteredList.length,
+        );
+      });
+      return;
+    }
+    _loadNextPage();
+  }
+
+  Future<void> _loadNextPage() async {
+    if (!_supportsRemotePagination ||
+        !_hasMoreRemote ||
+        _isLoadingMore ||
+        _isLoading) {
+      return;
+    }
+    final provider = widget.provider;
+    final generation = _loadGeneration;
+    final requestedPage = _nextPage;
+    setState(() {
+      _isLoadingMore = true;
+      _loadMoreError = null;
+    });
+    try {
+      final result = await _apiService.getHomeForProvider(
+        provider,
+        page: requestedPage,
+      );
+      if (!mounted ||
+          generation != _loadGeneration ||
+          provider != widget.provider) {
+        return;
+      }
+      final addedPrimary = _appendUnique(
+        _ongoingList,
+        result['primary'] ?? const [],
+      );
+      final addedSecondary = _appendUnique(
+        _completedList,
+        result['secondary'] ?? const [],
+      );
+      final addedFeatured = _appendUnique(
+        _shortsList,
+        result['featured'] ?? const [],
+      );
+      setState(() {
+        _applyFilter(_selectedCategory);
+        final added = addedPrimary + addedSecondary + addedFeatured;
+        _hasMoreRemote = added > 0;
+        if (added > 0) _nextPage++;
+        _visibleItemCount = (_visibleItemCount + _pageRevealSize).clamp(
+          0,
+          _filteredList.length,
+        );
+        _isLoadingMore = false;
+      });
+    } catch (e) {
+      if (mounted &&
+          generation == _loadGeneration &&
+          provider == widget.provider) {
+        setState(() {
+          _isLoadingMore = false;
+          _loadMoreError = AnimeApiService.readableError(e);
+        });
+      }
+    }
+  }
+
+  int _appendUnique(List<AnimeItem> target, List<AnimeItem> incoming) {
+    final seen = target
+        .map((item) => '${item.provider}::${item.animeId}')
+        .toSet();
+    var added = 0;
+    for (final item in incoming) {
+      if (seen.add('${item.provider}::${item.animeId}')) {
+        target.add(item);
+        added++;
+      }
+    }
+    return added;
   }
 
   @override
@@ -256,6 +392,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   )
                 : ListView(
+                    controller: _scrollController,
                     padding: const EdgeInsets.only(bottom: 18),
                     children: [
                       if (_selectedCategory == 'Semua')
@@ -314,7 +451,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                 borderRadius: BorderRadius.circular(9),
                               ),
                               child: Text(
-                                '${_filteredList.length} judul',
+                                '${_visibleItems.length}/${_filteredList.length} judul',
                                 style: const TextStyle(
                                   fontSize: 9,
                                   color: AppTheme.ytTextSecondary,
@@ -328,7 +465,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
                       // Video Cards Feed
                       if (_filteredList.isNotEmpty)
-                        ..._filteredList.map(
+                        ..._visibleItems.map(
                           (item) => AnimeVideoCard(item: item),
                         )
                       else
@@ -338,6 +475,48 @@ class _HomeScreenState extends State<HomeScreen> {
                             child: Text(
                               'Tidak ada anime pada kategori ini.',
                               style: TextStyle(color: AppTheme.ytTextSecondary),
+                            ),
+                          ),
+                        ),
+                      if (_isLoadingMore)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 24),
+                          child: Center(
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        )
+                      else if (_loadMoreError != null)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                          child: Column(
+                            children: [
+                              Text(
+                                'Halaman berikutnya belum termuat. Data yang sudah ada tetap aman.',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  color: AppTheme.ytTextSecondary,
+                                  fontSize: 11,
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: _loadNextPage,
+                                child: const Text('Coba lagi'),
+                              ),
+                            ],
+                          ),
+                        )
+                      else if (_filteredList.isNotEmpty &&
+                          _visibleItemCount >= _filteredList.length &&
+                          (!_supportsRemotePagination || !_hasMoreRemote))
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 24),
+                          child: Center(
+                            child: Text(
+                              'Semua rilisan yang tersedia sudah ditampilkan.',
+                              style: TextStyle(
+                                color: AppTheme.ytTextTertiary,
+                                fontSize: 11,
+                              ),
                             ),
                           ),
                         ),

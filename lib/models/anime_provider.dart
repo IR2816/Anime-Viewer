@@ -43,6 +43,8 @@ class AnimeProviderConfig {
   });
 
   bool get supportsHome => homePathTemplate != null;
+  bool get supportsHomePagination =>
+      homePathTemplate?.contains('{page}') ?? false;
   bool get supportsSearch => searchPathTemplate != null;
   bool get supportsStreaming =>
       detailPathTemplate != null && episodePathTemplate != null;

@@ -1,3 +1,4 @@
+import 'package:anime_viewer/models/anime_model.dart';
 import 'package:anime_viewer/models/anime_provider.dart';
 import 'package:anime_viewer/services/anime_api_service.dart';
 import 'package:anime_viewer/services/storage_service.dart';
@@ -103,6 +104,8 @@ void main() {
         expect(AnimeProviders.isSelectable('animekompi'), isTrue);
         expect(AnimeProviders.isSelectable('nekopoi'), isTrue);
         expect(AnimeProviders.byId('nekopoi').ageRestricted, isTrue);
+        expect(AnimeProviders.byId('donghua').supportsHomePagination, isTrue);
+        expect(AnimeProviders.byId('nekopoi').supportsHomePagination, isFalse);
         expect(AnimeProviders.isSelectable('kusonime'), isFalse);
         expect(AnimeProviders.isSelectable('kura'), isFalse);
         expect(
@@ -228,7 +231,7 @@ void main() {
       expect(schedules.single.animeList.single.provider, 'animasu');
     });
 
-    test('home Nekopoi memakai seri episode dan mengecualikan feed JAV', () {
+    test('home Nekopoi membedakan seri dan episode standalone', () {
       final result = service.parseProviderHomeResponse({
         'data': {
           'latest_episodes': [
@@ -252,6 +255,30 @@ void main() {
       expect(result['primary']!.single.animeId, 'seri-uji');
       expect(result['primary']!.single.poster, 'poster.jpg');
       expect(result['primary']!.single.provider, 'nekopoi');
+      final standalone = result['secondary']!.single;
+      expect(standalone.animeId, 'konten-kategori-lain');
+      expect(standalone.directEpisodeId, 'konten-kategori-lain');
+      expect(
+        AnimeItem.fromJson(standalone.toJson()).directEpisodeId,
+        'konten-kategori-lain',
+      );
+    });
+
+    test('hasil pencarian episode Nekopoi dibuka langsung sebagai episode', () {
+      final result = service.parseProviderAnimeList({
+        'data': [
+          {
+            'title': 'Episode Uji',
+            'slug': 'seri-uji-episode-6-subtitle-indonesia',
+          },
+        ],
+      }, provider: 'nekopoi');
+
+      expect(
+        result.single.directEpisodeId,
+        'seri-uji-episode-6-subtitle-indonesia',
+      );
+      expect(result.single.animeId, 'seri-uji-episode-6-subtitle-indonesia');
     });
 
     test('detail dan download Nekopoi dinormalisasi secara terpisah', () {
@@ -308,6 +335,23 @@ void main() {
   });
 
   group('Perlindungan request', () {
+    test(
+      'provider tanpa pagination tidak mengulang request halaman satu',
+      () async {
+        var calls = 0;
+        service.httpClientForTesting = MockClient((request) async {
+          calls++;
+          return http.Response('{}', 200);
+        });
+
+        final result = await service.getHomeForProvider('nekopoi', page: 2);
+
+        expect(calls, 0);
+        expect(result['primary'], isEmpty);
+        expect(result['secondary'], isEmpty);
+      },
+    );
+
     test(
       'refresh manual URL yang sama memiliki cooldown tanpa request kedua',
       () async {

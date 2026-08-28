@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../models/anime_model.dart';
 import '../models/anime_provider.dart';
 import '../screens/anime_detail_screen.dart';
+import '../screens/watch_screen.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/image_helper.dart';
@@ -15,9 +16,23 @@ class AnimeVideoCard extends StatelessWidget {
   const AnimeVideoCard({super.key, required this.item, this.onTap});
 
   void _openDetail(BuildContext context) {
+    final rawDirectEpisodeId = item.directEpisodeId?.trim();
+    final directEpisodeId =
+        rawDirectEpisodeId == null || rawDirectEpisodeId.isEmpty
+        ? null
+        : rawDirectEpisodeId;
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => AnimeDetailScreen(item: item)),
+      MaterialPageRoute(
+        builder: (_) => directEpisodeId == null
+            ? AnimeDetailScreen(item: item)
+            : WatchScreen(
+                episodeSlug: directEpisodeId,
+                animeTitle: item.title,
+                poster: item.poster,
+                provider: item.provider,
+              ),
+      ),
     );
   }
 

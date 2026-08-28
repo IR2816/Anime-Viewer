@@ -10,6 +10,7 @@ class AnimeItem {
   final String? score;
   final String? type;
   final String? status;
+  final String? directEpisodeId;
   final String provider;
 
   AnimeItem({
@@ -23,6 +24,7 @@ class AnimeItem {
     this.score,
     this.type,
     this.status,
+    this.directEpisodeId,
     this.provider = 'otakudesu',
   });
 
@@ -72,6 +74,7 @@ class AnimeItem {
       score: json['score']?.toString() ?? json['rating']?.toString(),
       type: json['type']?.toString(),
       status: json['status']?.toString(),
+      directEpisodeId: json['directEpisodeId']?.toString(),
       provider: json['provider']?.toString() ?? provider,
     );
   }
@@ -88,6 +91,7 @@ class AnimeItem {
       'score': score,
       'type': type,
       'status': status,
+      'directEpisodeId': directEpisodeId,
       'provider': provider,
     };
   }
