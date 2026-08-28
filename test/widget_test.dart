@@ -141,7 +141,8 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await StorageService().init();
     final requestedPaths = <String>[];
-    AnimeApiService().httpClientForTesting = MockClient((request) async {
+    final apiService = AnimeApiService()..resetTransientStateForTesting();
+    apiService.httpClientForTesting = MockClient((request) async {
       requestedPaths.add(request.url.path);
       return http.Response(
         json.encode({
@@ -177,5 +178,58 @@ void main() {
 
     expect(find.byType(WatchScreen), findsOneWidget);
     expect(requestedPaths.any((path) => path.contains('/detail/')), isFalse);
+  });
+
+  testWidgets('detail Nekopoi gagal otomatis beralih ke player', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await StorageService().init();
+    final requestedPaths = <String>[];
+    final apiService = AnimeApiService()..resetTransientStateForTesting();
+    apiService.httpClientForTesting = MockClient((request) async {
+      requestedPaths.add(request.url.path);
+      if (request.url.path.contains('/detail/')) {
+        return http.Response('Not found', 404, reasonPhrase: 'Not Found');
+      }
+      return http.Response(
+        json.encode({
+          'data': {
+            'title': 'Fallback Standalone',
+            'streams': <dynamic>[],
+            'downloads': <dynamic>[],
+          },
+        }),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: AnimeDetailScreen(
+          item: AnimeItem(
+            title: 'Fallback Standalone',
+            poster: '',
+            animeId: 'fallback-video-unique',
+            provider: 'nekopoi',
+          ),
+        ),
+      ),
+    );
+    for (var attempt = 0; attempt < 20; attempt++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+      if (find.byType(WatchScreen).evaluate().isNotEmpty) break;
+    }
+
+    expect(
+      requestedPaths,
+      contains('/anime/nekopoi/detail/fallback-video-unique'),
+    );
+    expect(find.byType(WatchScreen), findsOneWidget);
   });
 }

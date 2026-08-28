@@ -54,6 +54,16 @@ class AnimeApiService extends ChangeNotifier {
   @visibleForTesting
   set httpClientForTesting(http.Client client) => _httpClient = client;
 
+  @visibleForTesting
+  void resetTransientStateForTesting() {
+    _cache.clear();
+    _inFlightRequests.clear();
+    _lastManualRefresh.clear();
+    _requestTimestamps.clear();
+    _restoreRateLimitFuture = null;
+    _serverCooldownUntil = null;
+  }
+
   int get remainingRequests {
     _cleanOldTimestamps();
     final remaining = maxRequestsPerWindow - _requestTimestamps.length;

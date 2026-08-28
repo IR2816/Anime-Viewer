@@ -24,6 +24,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   bool _isLoading = true;
   String? _errorMessage;
   AnimeDetail? _detail;
+  String? _fallbackEpisodeId;
   String _episodeSearchQuery = '';
 
   @override
@@ -34,7 +35,10 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   }
 
   String? get _directEpisodeId {
-    final value = widget.item.directEpisodeId?.trim();
+    final explicitValue = widget.item.directEpisodeId?.trim();
+    final value = explicitValue != null && explicitValue.isNotEmpty
+        ? explicitValue
+        : _fallbackEpisodeId;
     return value == null || value.isEmpty ? null : value;
   }
 
@@ -58,6 +62,14 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
       }
     } catch (e) {
       if (mounted) {
+        if (widget.item.provider == 'nekopoi') {
+          setState(() {
+            _isLoading = false;
+            _errorMessage = null;
+            _fallbackEpisodeId = widget.item.animeId;
+          });
+          return;
+        }
         setState(() {
           _isLoading = false;
           _errorMessage = AnimeApiService.readableError(e);
@@ -149,26 +161,6 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                         foregroundColor: Colors.white,
                       ),
                     ),
-                    if (widget.item.provider == 'nekopoi') ...[
-                      const SizedBox(height: 10),
-                      TextButton.icon(
-                        onPressed: () {
-                          Navigator.pushReplacement(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => WatchScreen(
-                                episodeSlug: widget.item.animeId,
-                                animeTitle: widget.item.title,
-                                poster: widget.item.poster,
-                                provider: widget.item.provider,
-                              ),
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.play_circle_outline),
-                        label: const Text('Coba buka sebagai video standalone'),
-                      ),
-                    ],
                   ],
                 ),
               ),
