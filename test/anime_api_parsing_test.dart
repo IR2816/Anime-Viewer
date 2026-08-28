@@ -17,6 +17,28 @@ void main() {
     service = AnimeApiService();
   });
 
+  test(
+    'Download Manager menolak playlist HLS sebelum enqueue native',
+    () async {
+      await expectLater(
+        service.enqueueMediaDownload(
+          url: 'https://video.example.test/master.m3u8',
+          title: 'Episode HLS',
+          quality: '720p',
+          provider: 'otakudesu',
+          episodeId: 'episode-hls',
+        ),
+        throwsA(
+          isA<AnimeApiException>().having(
+            (error) => error.message,
+            'message',
+            contains('playlist HLS'),
+          ),
+        ),
+      );
+    },
+  );
+
   group('Parser jadwal', () {
     test('membaca format API terbaru dengan data list dan snake_case', () {
       final result = service.parseScheduleResponse({
