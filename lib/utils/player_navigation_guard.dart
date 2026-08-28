@@ -10,6 +10,13 @@ abstract final class PlayerNavigationGuard {
     'adsterra.com',
     'onclicka.com',
     'onclickalgo.com',
+    'exoclick.com',
+    'exosrv.com',
+    'trafficjunky.net',
+    'juicyads.com',
+    'clickadu.com',
+    'hilltopads.net',
+    'monetag.com',
   };
 
   static bool isBlockedHost(String host) {
@@ -51,7 +58,9 @@ abstract final class PlayerNavigationGuard {
   const blockedHosts = [
     'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
     'adservice.google.com', 'popads.net', 'popcash.net',
-    'propellerads.com', 'adsterra.com', 'onclicka.com', 'onclickalgo.com'
+    'propellerads.com', 'adsterra.com', 'onclicka.com', 'onclickalgo.com',
+    'exoclick.com', 'exosrv.com', 'trafficjunky.net', 'juicyads.com',
+    'clickadu.com', 'hilltopads.net', 'monetag.com'
   ];
   const isBlocked = (value) => {
     try {

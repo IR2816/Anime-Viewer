@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'theme/app_theme.dart';
 import 'services/storage_service.dart';
+import 'services/anime_api_service.dart';
 import 'screens/main_navigation_screen.dart';
 
 void main() async {
@@ -9,6 +10,11 @@ void main() async {
 
   // Initialize Local Storage
   await StorageService().init();
+  try {
+    await AnimeApiService().initializeDownloads();
+  } catch (_) {
+    // Flutter Web tetap dapat berjalan; background download khusus aplikasi.
+  }
 
   // Configure Status Bar & Navigation Bar for YouTube Dark Mode
   SystemChrome.setSystemUIOverlayStyle(

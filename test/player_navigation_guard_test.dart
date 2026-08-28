@@ -16,6 +16,15 @@ void main() {
       );
     });
 
+    test('memblokir jaringan iklan tambahan pada browser in-app', () {
+      expect(PlayerNavigationGuard.isBlockedHost('ads.exoclick.com'), isTrue);
+      expect(
+        PlayerNavigationGuard.isBlockedHost('cdn.trafficjunky.net'),
+        isTrue,
+      );
+      expect(PlayerNavigationGuard.isBlockedHost('video.example.com'), isFalse);
+    });
+
     test('mengizinkan redirect awal non-iklan', () {
       expect(
         PlayerNavigationGuard.shouldAllowMainFrame(

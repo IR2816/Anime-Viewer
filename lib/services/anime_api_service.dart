@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
+import 'package:background_downloader/background_downloader.dart';
 import '../models/anime_model.dart';
 import '../models/anime_provider.dart';
 import 'storage_service.dart';
@@ -41,6 +42,7 @@ class AnimeApiService extends ChangeNotifier {
   static const int maxRequestsPerWindow = 45;
   static const Duration windowDuration = Duration(seconds: 60);
   static const Duration manualRefreshCooldown = Duration(seconds: 5);
+  static const String downloadGroup = 'animetube_media';
 
   final StorageService _storage = StorageService();
   http.Client _httpClient = http.Client();
@@ -53,6 +55,7 @@ class AnimeApiService extends ChangeNotifier {
   DateTime? _localRequestGateUntil;
   int _cacheHits = 0;
   int _networkRequestsThisSession = 0;
+  bool _downloadsInitialized = false;
 
   @visibleForTesting
   set httpClientForTesting(http.Client client) => _httpClient = client;
@@ -199,6 +202,136 @@ class AnimeApiService extends ChangeNotifier {
   int get cacheSize => _cache.length;
   int get cacheHits => _cacheHits;
   int get networkRequestsThisSession => _networkRequestsThisSession;
+
+  Stream<TaskUpdate> get downloadUpdates =>
+      kIsWeb ? const Stream<TaskUpdate>.empty() : FileDownloader().updates;
+
+  Future<void> initializeDownloads() async {
+    if (_downloadsInitialized) return;
+    if (kIsWeb) {
+      throw const AnimeApiException(
+        'Download Manager tersedia pada aplikasi Android, bukan Flutter Web.',
+      );
+    }
+    FileDownloader().configureNotificationForGroup(
+      downloadGroup,
+      running: const TaskNotification(
+        'Mengunduh {displayName}',
+        '{progress} • {networkSpeed} • tersisa {timeRemaining}',
+      ),
+      complete: const TaskNotification(
+        'Download selesai',
+        '{displayName} siap dibuka',
+      ),
+      error: const TaskNotification(
+        'Download gagal',
+        'Tidak dapat mengunduh {displayName}',
+      ),
+      paused: const TaskNotification(
+        'Download dijeda',
+        '{displayName} • {progress}',
+      ),
+      canceled: const TaskNotification('Download dibatalkan', '{displayName}'),
+      progressBar: true,
+      tapOpensFile: true,
+    );
+    await FileDownloader().start(autoCleanDatabase: true);
+    _downloadsInitialized = true;
+  }
+
+  Future<List<TaskRecord>> getDownloadRecords() async {
+    await initializeDownloads();
+    final records = await FileDownloader().database.allRecords(
+      group: downloadGroup,
+    );
+    records.sort((a, b) => b.task.creationTime.compareTo(a.task.creationTime));
+    return records;
+  }
+
+  Future<bool> enqueueMediaDownload({
+    required String url,
+    required String title,
+    required String quality,
+    required String provider,
+    required String episodeId,
+  }) async {
+    if (kIsWeb) {
+      throw const AnimeApiException(
+        'Gunakan APK Android untuk download di dalam aplikasi.',
+      );
+    }
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        !uri.hasScheme ||
+        !{'http', 'https'}.contains(uri.scheme)) {
+      throw const AnimeApiException('Tautan download tidak valid.');
+    }
+    await initializeDownloads();
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS)) {
+      final permissions = FileDownloader().permissions;
+      final status = await permissions.status(PermissionType.notifications);
+      if (status != PermissionStatus.granted) {
+        await permissions.request(PermissionType.notifications);
+      }
+    }
+
+    final path = uri.path.toLowerCase();
+    const extensions = ['.mp4', '.mkv', '.webm', '.zip', '.rar', '.7z'];
+    final extension = extensions.firstWhere(
+      path.endsWith,
+      orElse: () => '.mp4',
+    );
+    final safeTitle = title
+        .replaceAll(RegExp(r'[^a-zA-Z0-9 _.-]'), '')
+        .trim()
+        .replaceAll(RegExp(r'\s+'), '_');
+    final safeQuality = quality.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '');
+    final filename =
+        '${safeTitle.isEmpty ? 'AnimeTube' : safeTitle}_${safeQuality.isEmpty ? 'video' : safeQuality}_${DateTime.now().millisecondsSinceEpoch}$extension';
+    final task = DownloadTask(
+      url: url,
+      filename: filename,
+      directory: 'AnimeTube',
+      baseDirectory: BaseDirectory.applicationDocuments,
+      group: downloadGroup,
+      updates: Updates.statusAndProgress,
+      allowPause: true,
+      retries: 2,
+      displayName: title,
+      metaData: json.encode({
+        'title': title,
+        'quality': quality,
+        'provider': provider,
+        'episodeId': episodeId,
+      }),
+      headers: const {'User-Agent': 'Mozilla/5.0 (AnimeTube/1.0)'},
+    );
+    return FileDownloader().enqueue(task);
+  }
+
+  Future<bool> pauseDownload(Task task) =>
+      task is DownloadTask ? FileDownloader().pause(task) : Future.value(false);
+
+  Future<bool> resumeDownload(Task task) => task is DownloadTask
+      ? FileDownloader().resume(task)
+      : Future.value(false);
+
+  Future<bool> cancelDownload(Task task) => FileDownloader().cancel(task);
+
+  Future<bool> openDownload(Task task) => FileDownloader().openFile(task: task);
+
+  Future<void> removeDownloadRecord(String taskId) =>
+      FileDownloader().database.deleteRecordWithId(taskId);
+
+  Future<bool> deleteDownloadedFile(Task task) async {
+    if (task is! DownloadTask) return false;
+    final filePath = await task.filePath();
+    final deleted = await FileDownloader().uri.deleteFile(Uri.file(filePath));
+    await removeDownloadRecord(task.taskId);
+    return deleted;
+  }
 
   Future<AnimeDetail> getDetailForProvider(
     String animeId, {

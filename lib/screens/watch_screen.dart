@@ -9,6 +9,8 @@ import '../services/storage_service.dart';
 import '../widgets/video_player_embed.dart';
 import '../widgets/anime_video_card.dart';
 import 'anime_detail_screen.dart';
+import 'downloads_screen.dart';
+import 'in_app_browser_screen.dart';
 import '../utils/image_helper.dart';
 
 class WatchScreen extends StatefulWidget {
@@ -383,6 +385,68 @@ class _WatchScreenState extends State<WatchScreen> {
     }
   }
 
+  Future<void> _enqueueInAppDownload(
+    String quality,
+    StreamServer server,
+  ) async {
+    Navigator.pop(context);
+    final downloadUrl = await _resolveDownloadUrl(server);
+    if (downloadUrl == null || downloadUrl.isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Tautan download tidak tersedia.')),
+        );
+      }
+      return;
+    }
+    try {
+      final enqueued = await _apiService.enqueueMediaDownload(
+        url: downloadUrl,
+        title: _streamData?.title ?? widget.animeTitle,
+        quality: quality,
+        provider: widget.provider,
+        episodeId: widget.episodeSlug,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            enqueued
+                ? 'Download ditambahkan ke antrean aplikasi.'
+                : 'Download belum dapat dimulai.',
+          ),
+          action: enqueued
+              ? SnackBarAction(
+                  label: 'LIHAT',
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const DownloadsScreen()),
+                  ),
+                )
+              : null,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(AnimeApiService.readableError(error))),
+      );
+    }
+  }
+
+  Future<void> _openDownloadInAppBrowser(StreamServer server) async {
+    Navigator.pop(context);
+    final url = await _resolveDownloadUrl(server);
+    if (!mounted || url == null || url.isEmpty) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            InAppBrowserScreen(url: url, title: 'Download • ${server.title}'),
+      ),
+    );
+  }
+
   void _showDownloadDialog() {
     final downloadQualities = _streamData?.downloadQualities.isNotEmpty == true
         ? _streamData!.downloadQualities
@@ -424,6 +488,19 @@ class _WatchScreenState extends State<WatchScreen> {
                         ),
                       ),
                       IconButton(
+                        tooltip: 'Download Manager',
+                        onPressed: () {
+                          Navigator.pop(sheetContext);
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const DownloadsScreen(),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.downloading_outlined),
+                      ),
+                      IconButton(
                         onPressed: () => Navigator.pop(sheetContext),
                         icon: const Icon(Icons.close),
                       ),
@@ -433,7 +510,7 @@ class _WatchScreenState extends State<WatchScreen> {
                 const Padding(
                   padding: EdgeInsets.symmetric(horizontal: 16),
                   child: Text(
-                    'Ketuk server untuk membuka download di browser. Gunakan tombol salin jika ingin mengunduh lewat ADM.',
+                    'Ketuk server untuk mengunduh di aplikasi. Menu di kanan menyediakan browser atau salin tautan untuk ADM.',
                     style: TextStyle(
                       fontSize: 12,
                       color: AppTheme.ytTextSecondary,
@@ -477,22 +554,41 @@ class _WatchScreenState extends State<WatchScreen> {
                                 ),
                               ),
                               subtitle: const Text(
-                                'Buka download di browser',
+                                'Download di aplikasi • background',
                                 style: TextStyle(
                                   color: AppTheme.ytTextTertiary,
                                   fontSize: 11,
                                 ),
                               ),
-                              trailing: IconButton(
-                                tooltip: 'Salin untuk ADM',
-                                onPressed: () => _handleDownload(
-                                  server,
-                                  openInBrowser: false,
-                                ),
-                                icon: const Icon(Icons.copy_outlined),
+                              trailing: PopupMenuButton<String>(
+                                tooltip: 'Opsi lainnya',
+                                onSelected: (action) {
+                                  if (action == 'in_app') {
+                                    _openDownloadInAppBrowser(server);
+                                  } else {
+                                    _handleDownload(
+                                      server,
+                                      openInBrowser: action == 'browser',
+                                    );
+                                  }
+                                },
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(
+                                    value: 'in_app',
+                                    child: Text('Browser in-app + Ad Shield'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'browser',
+                                    child: Text('Buka di browser'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'copy',
+                                    child: Text('Salin untuk ADM'),
+                                  ),
+                                ],
                               ),
                               onTap: () =>
-                                  _handleDownload(server, openInBrowser: true),
+                                  _enqueueInAppDownload(quality, server),
                             );
                           },
                         ),

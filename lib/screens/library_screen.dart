@@ -8,6 +8,7 @@ import '../services/storage_service.dart';
 import '../services/anime_api_service.dart';
 import 'watch_screen.dart';
 import 'anime_detail_screen.dart';
+import 'downloads_screen.dart';
 import '../utils/image_helper.dart';
 import '../widgets/provider_picker_sheet.dart';
 
@@ -963,6 +964,25 @@ class _LibraryScreenState extends State<LibraryScreen> {
 
         ListTile(
           leading: const Icon(
+            Icons.downloading_outlined,
+            color: AppTheme.ytTextPrimary,
+          ),
+          title: const Text(
+            'Download Manager',
+            style: TextStyle(color: AppTheme.ytTextPrimary),
+          ),
+          subtitle: const Text(
+            'Lihat progress, jeda, lanjutkan, atau batalkan download.',
+            style: TextStyle(fontSize: 12, color: AppTheme.ytTextSecondary),
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const DownloadsScreen()),
+          ),
+        ),
+        ListTile(
+          leading: const Icon(
             Icons.cleaning_services_outlined,
             color: AppTheme.ytTextPrimary,
           ),
@@ -1028,7 +1048,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'AnimeTube App v1.6.0',
+                'AnimeTube App v1.7.0',
                 style: TextStyle(fontSize: 12, color: AppTheme.ytTextTertiary),
               ),
               SizedBox(height: 2),
