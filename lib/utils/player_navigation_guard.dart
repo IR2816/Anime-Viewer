@@ -75,8 +75,28 @@ abstract final class PlayerNavigationGuard {
     }
     final host = uri.host.toLowerCase();
     return host.endsWith('usercontent.google.com') ||
-        (host.endsWith('drive.google.com') && path.contains('/uc'));
+        (host.endsWith('drive.google.com') && path.contains('/uc')) ||
+        (_isPixeldrainHost(host) && path.startsWith('/api/file/'));
   }
+
+  /// Mengubah halaman berbagi file yang sudah dikenal menjadi endpoint file
+  /// langsung. Tidak melakukan request jaringan sehingga aman untuk rate limit.
+  static Uri? directDownloadForPage(Uri uri) {
+    if (uri.scheme != 'http' && uri.scheme != 'https') return null;
+    final host = uri.host.toLowerCase();
+    if (!_isPixeldrainHost(host)) return null;
+
+    final segments = uri.pathSegments.where((part) => part.isNotEmpty).toList();
+    if (segments.length < 2 || segments.first.toLowerCase() != 'u') {
+      return null;
+    }
+    final fileId = segments[1];
+    if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(fileId)) return null;
+    return Uri.parse('${uri.origin}/api/file/$fileId?download');
+  }
+
+  static bool _isPixeldrainHost(String host) =>
+      host == 'pixeldrain.com' || host.endsWith('.pixeldrain.com');
 
   static String get hardeningScript => r'''
 (() => {
@@ -178,6 +198,13 @@ abstract final class PlayerNavigationGuard {
     sent.set(full, now);
     window.AdmDownloadChannel.postMessage(full);
   };
+  const pixeldrainDirectUrl = () => {
+    const host = location.hostname.toLowerCase();
+    if (host !== 'pixeldrain.com' && !host.endsWith('.pixeldrain.com')) return null;
+    const match = location.pathname.match(/^\/u\/([a-z0-9_-]+)(?:\/|$)/i);
+    if (!match) return null;
+    return location.origin + '/api/file/' + encodeURIComponent(match[1]) + '?download';
+  };
   const isCandidate = (url, text = '') =>
     Boolean(absoluteUrl(url)) && (downloadUrl.test(url) || downloadWords.test(text));
   const formUrl = (form) => {
@@ -209,6 +236,19 @@ abstract final class PlayerNavigationGuard {
   document.addEventListener('click', (event) => {
     const element = event.target instanceof Element ? event.target : null;
     if (!element) return;
+    const actionable = element.closest(
+      'a, button, input[type="submit"], input[type="button"], [role="button"]'
+    );
+    const actionableText = actionable
+      ? (actionable.textContent || actionable.value || actionable.getAttribute('aria-label') || '')
+      : '';
+    const pixeldrainUrl = pixeldrainDirectUrl();
+    if (pixeldrainUrl && actionable && downloadWords.test(actionableText)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      notifyDownload(pixeldrainUrl);
+      return;
+    }
     const anchor = element.closest('a[href]');
     if (anchor) {
       const href = absoluteUrl(anchor.getAttribute('href') || anchor.href);

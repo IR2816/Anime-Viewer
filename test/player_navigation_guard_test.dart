@@ -79,10 +79,32 @@ void main() {
       );
     });
 
+    test('mengubah halaman Pixeldrain menjadi endpoint file langsung', () {
+      expect(
+        PlayerNavigationGuard.directDownloadForPage(
+          Uri.parse('https://pixeldrain.com/u/AbC_123'),
+        ).toString(),
+        'https://pixeldrain.com/api/file/AbC_123?download',
+      );
+      expect(
+        PlayerNavigationGuard.isDownloadCandidate(
+          Uri.parse('https://pixeldrain.com/api/file/AbC_123?download'),
+        ),
+        isTrue,
+      );
+      expect(
+        PlayerNavigationGuard.directDownloadForPage(
+          Uri.parse('https://files.example.test/u/AbC_123'),
+        ),
+        isNull,
+      );
+    });
+
     test('browser download memakai channel tanpa mematikan window.open', () {
       final script = PlayerNavigationGuard.browserHardeningScript;
       expect(script, contains('AdmDownloadChannel'));
       expect(script, contains('#uc-download-link'));
+      expect(script, contains('pixeldrainDirectUrl'));
       expect(script, contains("anchor.target = '_self'"));
       expect(script, isNot(contains('window.open = () => null')));
     });

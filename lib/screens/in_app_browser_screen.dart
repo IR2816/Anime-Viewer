@@ -95,13 +95,14 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen> {
   }
 
   void _handleCaughtUrl(String value) {
-    final uri = Uri.tryParse(value.trim());
+    var uri = Uri.tryParse(value.trim());
     if (uri == null ||
         !uri.hasScheme ||
         !const {'http', 'https'}.contains(uri.scheme) ||
         PlayerNavigationGuard.isBlockedHost(uri.host)) {
       return;
     }
+    uri = PlayerNavigationGuard.directDownloadForPage(uri) ?? uri;
     _promptAdmCatchDialog(uri.toString(), continueOnDismiss: true);
   }
 
@@ -110,7 +111,7 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen> {
     bool continueOnDismiss = false,
   }) async {
     if (_isCatching || !mounted) return;
-    _isCatching = true;
+    setState(() => _isCatching = true);
 
     final action = await showDialog<_DownloadCatchAction>(
       context: context,
@@ -202,7 +203,7 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen> {
       ),
     );
 
-    _isCatching = false;
+    if (mounted) setState(() => _isCatching = false);
 
     if (!mounted) return;
     if (action == null) {
@@ -299,7 +300,8 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen> {
   const selectors = [
     '#uc-download-link[href]', 'a[data-download-url]', 'a[download]',
     'a[href*="export=download"]', 'a[href*="confirm="]',
-    'a[href$=".mp4"]', 'a[href$=".mkv"]', 'a[href$=".webm"]'
+    'a[href$=".mp4"]', 'a[href$=".mkv"]', 'a[href$=".webm"]',
+    'iframe[src*="pixeldrain.com/u/"]'
   ];
   for (const selector of selectors) {
     const node = document.querySelector(selector);
@@ -325,7 +327,7 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen> {
       }
       return;
     }
-    final uri = Uri.tryParse(currentUrl);
+    var uri = Uri.tryParse(currentUrl);
     if (uri == null ||
         !const {'http', 'https'}.contains(uri.scheme) ||
         PlayerNavigationGuard.isBlockedHost(uri.host)) {
@@ -336,6 +338,7 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen> {
       }
       return;
     }
+    uri = PlayerNavigationGuard.directDownloadForPage(uri) ?? uri;
     await _promptAdmCatchDialog(uri.toString());
   }
 
