@@ -10,8 +10,13 @@ import '../utils/image_helper.dart';
 
 class AnimeDetailScreen extends StatefulWidget {
   final AnimeItem item;
+  final bool autoPlayFirstEpisode;
 
-  const AnimeDetailScreen({super.key, required this.item});
+  const AnimeDetailScreen({
+    super.key,
+    required this.item,
+    this.autoPlayFirstEpisode = false,
+  });
 
   @override
   State<AnimeDetailScreen> createState() => _AnimeDetailScreenState();
@@ -30,15 +35,22 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   @override
   void initState() {
     super.initState();
-    if (_directEpisodeId != null) return;
+    if (widget.autoPlayFirstEpisode && _explicitEpisodeId != null) return;
     _fetchDetail();
   }
 
-  String? get _directEpisodeId {
+  String? get _explicitEpisodeId {
     final explicitValue = widget.item.directEpisodeId?.trim();
-    final value = explicitValue != null && explicitValue.isNotEmpty
-        ? explicitValue
-        : _fallbackEpisodeId;
+    return explicitValue == null || explicitValue.isEmpty
+        ? null
+        : explicitValue;
+  }
+
+  String? get _directEpisodeId {
+    if (widget.autoPlayFirstEpisode && _explicitEpisodeId != null) {
+      return _explicitEpisodeId;
+    }
+    final value = _fallbackEpisodeId;
     return value == null || value.isEmpty ? null : value;
   }
 
@@ -57,6 +69,9 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
       if (mounted) {
         setState(() {
           _detail = data;
+          if (widget.autoPlayFirstEpisode && data.episodeList.isNotEmpty) {
+            _fallbackEpisodeId = data.episodeList.first.episodeId;
+          }
           _isLoading = false;
         });
       }
@@ -82,10 +97,14 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   Widget build(BuildContext context) {
     final directEpisodeId = _directEpisodeId;
     if (directEpisodeId != null) {
+      final animeSlug = widget.item.animeId != directEpisodeId
+          ? widget.item.animeId
+          : null;
       return WatchScreen(
         episodeSlug: directEpisodeId,
         animeTitle: widget.item.title,
         poster: widget.item.poster,
+        animeSlug: animeSlug,
         provider: widget.item.provider,
       );
     }

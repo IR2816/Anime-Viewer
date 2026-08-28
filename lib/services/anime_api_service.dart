@@ -671,9 +671,13 @@ class AnimeApiService extends ChangeNotifier {
     if (!episodeFeedProviders.contains(provider)) return map;
     final normalized = Map<String, dynamic>.from(map);
     if (provider == 'nekopoi') {
+      final episodeSlug = normalized['slug']?.toString();
       final seriesSlug = normalized['series_slug']?.toString();
       if (seriesSlug != null && seriesSlug.isNotEmpty) {
         normalized['slug'] = seriesSlug;
+        if (episodeSlug != null && episodeSlug.isNotEmpty) {
+          normalized['directEpisodeId'] = episodeSlug;
+        }
         return normalized;
       }
       final originalSlug = normalized['slug']?.toString() ?? '';
@@ -690,10 +694,12 @@ class AnimeApiService extends ChangeNotifier {
     }
     final slug = normalized['slug']?.toString();
     if (slug != null) {
-      normalized['slug'] = slug.replaceFirst(
+      final seriesSlug = slug.replaceFirst(
         RegExp(r'-episode-\d+.*$', caseSensitive: false),
         '',
       );
+      normalized['slug'] = seriesSlug;
+      if (seriesSlug != slug) normalized['directEpisodeId'] = slug;
     }
     return normalized;
   }

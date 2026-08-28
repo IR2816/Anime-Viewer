@@ -168,6 +168,7 @@ void main() {
             directEpisodeId: 'video-standalone',
             provider: 'nekopoi',
           ),
+          autoPlayFirstEpisode: true,
         ),
       ),
     );
@@ -230,6 +231,70 @@ void main() {
       requestedPaths,
       contains('/anime/nekopoi/detail/fallback-video-unique'),
     );
+    expect(find.byType(WatchScreen), findsOneWidget);
+  });
+
+  testWidgets('item katalog otomatis membuka episode pertama', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await StorageService().init();
+    final requestedPaths = <String>[];
+    final apiService = AnimeApiService()..resetTransientStateForTesting();
+    apiService.httpClientForTesting = MockClient((request) async {
+      requestedPaths.add(request.url.path);
+      if (request.url.path.contains('/anime/anime/')) {
+        return http.Response(
+          json.encode({
+            'data': {
+              'title': 'Seri Otomatis',
+              'poster': '',
+              'episodeList': [
+                {
+                  'title': 'Episode Terbaru',
+                  'episodeId': 'seri-otomatis-episode-12',
+                },
+              ],
+            },
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response(
+        json.encode({
+          'data': {
+            'title': 'Episode Terbaru',
+            'server': {'qualities': <dynamic>[]},
+          },
+        }),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: AnimeDetailScreen(
+          item: AnimeItem(
+            title: 'Seri Otomatis',
+            poster: '',
+            animeId: 'seri-otomatis',
+          ),
+          autoPlayFirstEpisode: true,
+        ),
+      ),
+    );
+    for (var attempt = 0; attempt < 20; attempt++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+      if (find.byType(WatchScreen).evaluate().isNotEmpty) break;
+    }
+
+    expect(requestedPaths, contains('/anime/anime/seri-otomatis'));
     expect(find.byType(WatchScreen), findsOneWidget);
   });
 }

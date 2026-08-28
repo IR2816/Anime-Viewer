@@ -25,11 +25,14 @@ class AnimeVideoCard extends StatelessWidget {
       context,
       MaterialPageRoute(
         builder: (_) => directEpisodeId == null
-            ? AnimeDetailScreen(item: item)
+            ? AnimeDetailScreen(item: item, autoPlayFirstEpisode: true)
             : WatchScreen(
                 episodeSlug: directEpisodeId,
                 animeTitle: item.title,
                 poster: item.poster,
+                animeSlug: item.animeId != directEpisodeId
+                    ? item.animeId
+                    : null,
                 provider: item.provider,
               ),
       ),

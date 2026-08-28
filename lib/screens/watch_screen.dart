@@ -404,11 +404,19 @@ class _WatchScreenState extends State<WatchScreen> {
     if (total != null && total.isNotEmpty && total != '0') {
       return '$total Episode • ${widget.provider.toUpperCase()}';
     }
-    final available = _streamData?.episodeList.length ?? 0;
+    final available = _availableEpisodes.length;
     if (available > 0) {
       return '$available Episode tersedia • ${widget.provider.toUpperCase()}';
     }
     return 'Seri anime • ${widget.provider.toUpperCase()}';
+  }
+
+  List<EpisodeItem> get _availableEpisodes {
+    final streamEpisodes = _streamData?.episodeList ?? const <EpisodeItem>[];
+    final detailEpisodes = _animeDetail?.episodeList ?? const <EpisodeItem>[];
+    return detailEpisodes.length > streamEpisodes.length
+        ? detailEpisodes
+        : streamEpisodes;
   }
 
   String get _seriesId =>
@@ -967,13 +975,12 @@ class _WatchScreenState extends State<WatchScreen> {
                         const SizedBox(height: 16),
 
                         // Episode Selector Shelf (Horizontal pills)
-                        if (_streamData != null &&
-                            _streamData!.episodeList.isNotEmpty) ...[
+                        if (_availableEpisodes.isNotEmpty) ...[
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               const Text(
-                                'Daftar Episode',
+                                'Episode lainnya',
                                 style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.bold,
@@ -981,7 +988,7 @@ class _WatchScreenState extends State<WatchScreen> {
                                 ),
                               ),
                               Text(
-                                '${_streamData!.episodeList.length} Episode',
+                                '${_availableEpisodes.length} Episode',
                                 style: const TextStyle(
                                   fontSize: 12,
                                   color: AppTheme.ytTextSecondary,
@@ -994,9 +1001,9 @@ class _WatchScreenState extends State<WatchScreen> {
                             height: 42,
                             child: ListView.builder(
                               scrollDirection: Axis.horizontal,
-                              itemCount: _streamData!.episodeList.length,
+                              itemCount: _availableEpisodes.length,
                               itemBuilder: (context, index) {
-                                final ep = _streamData!.episodeList[index];
+                                final ep = _availableEpisodes[index];
                                 final isCurrent =
                                     ep.episodeId == widget.episodeSlug;
 

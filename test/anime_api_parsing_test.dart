@@ -162,6 +162,7 @@ void main() {
 
       expect(result['primary']!.single.animeId, 'dogulwang');
       expect(result['primary']!.single.episodes, '8');
+      expect(result['primary']!.single.directEpisodeId, 'dogulwang-episode-8');
     });
 
     test('detail generik menormalkan alias Animekompi', () {
@@ -267,6 +268,10 @@ void main() {
       expect(result['primary']!.single.animeId, 'seri-uji');
       expect(result['primary']!.single.poster, 'poster.jpg');
       expect(result['primary']!.single.provider, 'nekopoi');
+      expect(
+        result['primary']!.single.directEpisodeId,
+        'seri-uji-episode-2-subtitle-indonesia',
+      );
       expect(
         result['featured']!.single.directEpisodeId,
         'standalone-yang-sama',
