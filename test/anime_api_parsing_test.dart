@@ -430,6 +430,7 @@ void main() {
           throwsA(isA<AnimeApiException>()),
         );
         expect(service.serverCooldownSeconds, greaterThan(0));
+        expect(service.requestGateSeconds, greaterThan(0));
         await expectLater(
           service.getAnimeByGenre('action'),
           throwsA(isA<AnimeApiException>()),

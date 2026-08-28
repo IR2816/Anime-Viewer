@@ -1,0 +1,52 @@
+import 'package:anime_viewer/utils/player_navigation_guard.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('PlayerNavigationGuard', () {
+    final initial = Uri.parse('https://embed.video.test/player/123');
+
+    test('memblokir domain iklan pada initial load', () {
+      expect(
+        PlayerNavigationGuard.shouldAllowMainFrame(
+          initialUri: initial,
+          requestedUri: Uri.parse('https://ads.doubleclick.net/click'),
+          initialLoadFinished: false,
+        ),
+        isFalse,
+      );
+    });
+
+    test('mengizinkan redirect awal non-iklan', () {
+      expect(
+        PlayerNavigationGuard.shouldAllowMainFrame(
+          initialUri: initial,
+          requestedUri: Uri.parse('https://player-cdn.test/embed/123'),
+          initialLoadFinished: false,
+        ),
+        isTrue,
+      );
+    });
+
+    test('memblokir pop-up lintas domain setelah player selesai dimuat', () {
+      expect(
+        PlayerNavigationGuard.shouldAllowMainFrame(
+          initialUri: initial,
+          requestedUri: Uri.parse('https://random-popup.test/offer'),
+          initialLoadFinished: true,
+        ),
+        isFalse,
+      );
+    });
+
+    test('tetap mengizinkan navigasi pada host player yang sama', () {
+      expect(
+        PlayerNavigationGuard.shouldAllowMainFrame(
+          initialUri: initial,
+          requestedUri: Uri.parse('https://embed.video.test/player/next'),
+          initialLoadFinished: true,
+        ),
+        isTrue,
+      );
+    });
+  });
+}

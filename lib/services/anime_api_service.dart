@@ -50,6 +50,7 @@ class AnimeApiService extends ChangeNotifier {
   final List<DateTime> _requestTimestamps = [];
   Future<void>? _restoreRateLimitFuture;
   DateTime? _serverCooldownUntil;
+  DateTime? _localRequestGateUntil;
 
   @visibleForTesting
   set httpClientForTesting(http.Client client) => _httpClient = client;
@@ -62,6 +63,13 @@ class AnimeApiService extends ChangeNotifier {
     _requestTimestamps.clear();
     _restoreRateLimitFuture = null;
     _serverCooldownUntil = null;
+    _localRequestGateUntil = null;
+  }
+
+  @visibleForTesting
+  void activateRequestGateForTesting(Duration duration) {
+    _localRequestGateUntil = DateTime.now().add(duration);
+    _safeNotifyListeners();
   }
 
   int get remainingRequests {
@@ -90,6 +98,19 @@ class AnimeApiService extends ChangeNotifier {
     final remaining = cooldown.difference(DateTime.now()).inSeconds;
     return remaining > 0 ? remaining : 0;
   }
+
+  int get requestGateSeconds {
+    final now = DateTime.now();
+    final localMilliseconds =
+        _localRequestGateUntil?.difference(now).inMilliseconds ?? 0;
+    final localSeconds = localMilliseconds > 0
+        ? (localMilliseconds / 1000).ceil()
+        : 0;
+    final serverSeconds = serverCooldownSeconds;
+    return localSeconds > serverSeconds ? localSeconds : serverSeconds;
+  }
+
+  bool get isRequestGateActive => requestGateSeconds > 0;
 
   static String readableError(Object error) {
     if (error is AnimeApiException) return error.message;
@@ -128,9 +149,13 @@ class AnimeApiService extends ChangeNotifier {
       _cleanOldTimestamps();
 
       if (_requestTimestamps.length < maxRequestsPerWindow) {
+        final wasBlocked = _localRequestGateUntil != null;
+        _localRequestGateUntil = null;
         _requestTimestamps.add(DateTime.now());
         await _storage.saveApiRequestTimestamps(_requestTimestamps);
-        _safeNotifyListeners();
+        if (wasBlocked || _requestTimestamps.isNotEmpty) {
+          _safeNotifyListeners();
+        }
         break;
       }
 
@@ -140,6 +165,12 @@ class AnimeApiService extends ChangeNotifier {
           windowDuration -
           DateTime.now().difference(oldest) +
           const Duration(milliseconds: 200);
+      final gateUntil = DateTime.now().add(waitDuration);
+      if (_localRequestGateUntil == null ||
+          gateUntil.isAfter(_localRequestGateUntil!)) {
+        _localRequestGateUntil = gateUntil;
+        _safeNotifyListeners();
+      }
 
       if (kDebugMode) {
         print(

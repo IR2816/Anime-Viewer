@@ -7,6 +7,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../models/anime_model.dart';
 import '../theme/app_theme.dart';
 import '../utils/image_helper.dart';
+import '../utils/player_navigation_guard.dart';
 
 class VideoPlayerEmbed extends StatefulWidget {
   final String? streamUrl;
@@ -44,6 +45,9 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
   // ── WebView player (embed iframes)
   WebViewController? _webController;
   bool _webLoading = true;
+  Uri? _webInitialUri;
+  bool _webInitialLoadFinished = false;
+  int _blockedNavigationCount = 0;
 
   // ── Player mode
   _PlayerMode _mode = _PlayerMode.placeholder;
@@ -186,9 +190,13 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
     setState(() {
       _mode = _PlayerMode.webview;
       _webLoading = true;
+      _blockedNavigationCount = 0;
     });
 
     try {
+      final initialUri = Uri.parse(url);
+      _webInitialUri = initialUri;
+      _webInitialLoadFinished = false;
       _webController = WebViewController()
         ..setJavaScriptMode(JavaScriptMode.unrestricted)
         ..setBackgroundColor(Colors.black)
@@ -198,14 +206,35 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
               if (mounted) setState(() => _webLoading = true);
             },
             onPageFinished: (_) {
+              _webInitialLoadFinished = true;
+              _webController?.runJavaScript(
+                PlayerNavigationGuard.hardeningScript,
+              );
               if (mounted) setState(() => _webLoading = false);
             },
             onWebResourceError: (_) {
               if (mounted) setState(() => _webLoading = false);
             },
+            onNavigationRequest: (request) {
+              final requestedUri = Uri.tryParse(request.url);
+              final initial = _webInitialUri;
+              final allowed =
+                  requestedUri != null &&
+                  initial != null &&
+                  PlayerNavigationGuard.shouldAllowMainFrame(
+                    initialUri: initial,
+                    requestedUri: requestedUri,
+                    initialLoadFinished: _webInitialLoadFinished,
+                  );
+              if (allowed) return NavigationDecision.navigate;
+              if (mounted) {
+                setState(() => _blockedNavigationCount++);
+              }
+              return NavigationDecision.prevent;
+            },
           ),
         )
-        ..loadRequest(Uri.parse(url));
+        ..loadRequest(initialUri);
     } catch (_) {
       if (mounted) setState(() => _mode = _PlayerMode.placeholder);
     }
@@ -518,6 +547,37 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
                 color: Colors.black54,
                 child: const Center(
                   child: CircularProgressIndicator(color: AppTheme.ytRed),
+                ),
+              ),
+            if (_blockedNavigationCount > 0)
+              Positioned(
+                left: 8,
+                top: 8,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.78),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: Colors.greenAccent, width: 0.5),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.shield_outlined,
+                        color: Colors.greenAccent,
+                        size: 12,
+                      ),
+                      SizedBox(width: 4),
+                      Text(
+                        'Pop-up diblokir',
+                        style: TextStyle(color: Colors.white, fontSize: 10),
+                      ),
+                    ],
+                  ),
                 ),
               ),
           ],

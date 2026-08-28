@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../services/anime_api_service.dart';
 import '../theme/app_theme.dart';
 import '../services/storage_service.dart';
 import '../widgets/yt_header.dart';
@@ -20,19 +23,51 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   int _currentTabIndex = 0;
   String _currentProvider = 'otakudesu';
   final _storage = StorageService();
+  final _apiService = AnimeApiService();
+  bool _requestGateDialogVisible = false;
 
   @override
   void initState() {
     super.initState();
     _currentProvider = _storage.getSelectedProvider();
     _storage.addListener(_onStorageChange);
+    _apiService.addListener(_onApiStateChange);
     WidgetsBinding.instance.addPostFrameCallback((_) => _showRateLimitNotice());
   }
 
   @override
   void dispose() {
     _storage.removeListener(_onStorageChange);
+    _apiService.removeListener(_onApiStateChange);
     super.dispose();
+  }
+
+  void _onApiStateChange() {
+    if (!mounted ||
+        !_apiService.isRequestGateActive ||
+        _requestGateDialogVisible) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          _apiService.isRequestGateActive &&
+          !_requestGateDialogVisible) {
+        _showRequestGateDialog();
+      }
+    });
+  }
+
+  Future<void> _showRequestGateDialog() async {
+    _requestGateDialogVisible = true;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _RateLimitGateDialog(apiService: _apiService),
+    );
+    _requestGateDialogVisible = false;
+    if (mounted && _apiService.isRequestGateActive) {
+      _onApiStateChange();
+    }
   }
 
   void _onStorageChange() {
@@ -167,6 +202,98 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
         onTabSelected: (index) {
           setState(() => _currentTabIndex = index);
         },
+      ),
+    );
+  }
+}
+
+class _RateLimitGateDialog extends StatefulWidget {
+  final AnimeApiService apiService;
+
+  const _RateLimitGateDialog({required this.apiService});
+
+  @override
+  State<_RateLimitGateDialog> createState() => _RateLimitGateDialogState();
+}
+
+class _RateLimitGateDialogState extends State<_RateLimitGateDialog> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
+  }
+
+  void _tick() {
+    if (!mounted) return;
+    if (widget.apiService.requestGateSeconds <= 0) {
+      Navigator.of(context).pop();
+      return;
+    }
+    setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final seconds = widget.apiService.requestGateSeconds;
+    final minutes = seconds ~/ 60;
+    final remainingSeconds = seconds.remainder(60).toString().padLeft(2, '0');
+    final timerLabel = minutes > 0
+        ? '$minutes:$remainingSeconds'
+        : '0:$remainingSeconds';
+
+    return PopScope(
+      canPop: false,
+      child: AlertDialog(
+        backgroundColor: AppTheme.ytSurfaceElevated,
+        icon: const Icon(
+          Icons.shield_outlined,
+          color: Colors.orangeAccent,
+          size: 40,
+        ),
+        title: const Text('Request API dijeda', textAlign: TextAlign.center),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'Batas aman aplikasi sudah tercapai. Semua request baru ditahan '
+              'agar akun dan alamat IP tidak terkena peringatan atau ban.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: AppTheme.ytTextSecondary,
+                fontSize: 13,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 18),
+            Text(
+              timerLabel,
+              style: const TextStyle(
+                color: AppTheme.ytTextPrimary,
+                fontSize: 34,
+                fontWeight: FontWeight.w900,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+            const SizedBox(height: 5),
+            const Text(
+              'Slot request berikutnya',
+              style: TextStyle(color: AppTheme.ytTextTertiary, fontSize: 11),
+            ),
+            const SizedBox(height: 16),
+            const LinearProgressIndicator(
+              color: Colors.orangeAccent,
+              backgroundColor: AppTheme.ytChipBackground,
+            ),
+          ],
+        ),
       ),
     );
   }

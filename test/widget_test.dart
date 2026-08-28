@@ -37,6 +37,46 @@ void main() {
     expect(find.text('AnimeTube'), findsWidgets);
   });
 
+  testWidgets('request gate memblokir interaksi dan menampilkan countdown', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await StorageService().init();
+    await StorageService().acknowledgeRateLimitNotice();
+    final apiService = AnimeApiService()..resetTransientStateForTesting();
+    apiService.httpClientForTesting = MockClient((request) async {
+      return http.Response(
+        json.encode({
+          'status': 'success',
+          'data': {
+            'ongoing': {'animeList': <dynamic>[]},
+            'completed': {'animeList': <dynamic>[]},
+          },
+        }),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+
+    await tester.pumpWidget(const AnimeTubeApp());
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump();
+    apiService.activateRequestGateForTesting(const Duration(seconds: 2));
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Request API dijeda'), findsOneWidget);
+    expect(find.text('Slot request berikutnya'), findsOneWidget);
+
+    apiService.resetTransientStateForTesting();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(find.text('Request API dijeda'), findsNothing);
+  });
+
   testWidgets('picker sumber dapat dicari pada layar kecil', (
     WidgetTester tester,
   ) async {
