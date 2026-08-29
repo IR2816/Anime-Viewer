@@ -61,8 +61,10 @@ class AnimeApiService extends ChangeNotifier {
   final StreamController<TaskUpdate> _downloadUpdatesController =
       StreamController<TaskUpdate>.broadcast();
   final Set<String> _publishingDownloads = {};
+  final Set<String> _validatingDownloads = {};
   final Set<String> _enqueueingDownloads = {};
   final Map<String, String> _downloadPublishErrors = {};
+  final Map<String, String> _downloadContentErrors = {};
 
   @visibleForTesting
   set httpClientForTesting(http.Client client) => _httpClient = client;
@@ -138,6 +140,23 @@ class AnimeApiService extends ChangeNotifier {
       return 'Koneksi ke server gagal. Periksa jaringan lalu coba lagi.';
     }
     return 'Konten belum dapat dimuat. Periksa koneksi lalu coba lagi.';
+  }
+
+  @visibleForTesting
+  static String? downloadResponseValidationError({
+    String? mimeType,
+    Map<String, String>? responseHeaders,
+  }) {
+    final rawType = mimeType ?? responseHeaders?['content-type'] ?? '';
+    final normalized = rawType.split(';').first.trim().toLowerCase();
+    if (normalized.isEmpty) return null;
+    if (normalized == 'text/html' ||
+        normalized == 'application/xhtml+xml' ||
+        normalized == 'application/json' ||
+        normalized == 'text/json') {
+      return 'Server mengirim halaman web, bukan file video. Buka provider di Browser In-App lalu tekan tombol Download yang sebenarnya.';
+    }
+    return null;
   }
 
   void _cleanOldTimestamps() {
@@ -239,7 +258,7 @@ class AnimeApiService extends ChangeNotifier {
         if (update is TaskStatusUpdate &&
             update.status == TaskStatus.complete &&
             update.task is DownloadTask) {
-          unawaited(_publishCompletedDownload(update.task as DownloadTask));
+          unawaited(_handleCompletedDownload(update));
         }
       },
       onError: (Object error, StackTrace stack) {
@@ -276,7 +295,14 @@ class AnimeApiService extends ChangeNotifier {
       for (final record in completedRecords) {
         if (record.status == TaskStatus.complete &&
             record.task is DownloadTask) {
-          unawaited(_publishCompletedDownload(record.task as DownloadTask));
+          final storedError = _storage.getDownloadValidationError(
+            record.task.taskId,
+          );
+          if (storedError != null) {
+            _downloadContentErrors[record.task.taskId] = storedError;
+          } else if (!_validatingDownloads.contains(record.task.taskId)) {
+            unawaited(_publishCompletedDownload(record.task as DownloadTask));
+          }
         }
       }
       _downloadsInitialized = true;
@@ -286,8 +312,45 @@ class AnimeApiService extends ChangeNotifier {
     }
   }
 
+  Future<void> _handleCompletedDownload(TaskStatusUpdate update) async {
+    final task = update.task;
+    if (task is! DownloadTask || !_validatingDownloads.add(task.taskId)) {
+      return;
+    }
+    try {
+      final validationError = downloadResponseValidationError(
+        mimeType: update.mimeType,
+        responseHeaders: update.responseHeaders,
+      );
+      if (validationError != null) {
+        _downloadContentErrors[task.taskId] = validationError;
+        try {
+          await _storage.saveDownloadValidationError(
+            task.taskId,
+            validationError,
+          );
+        } catch (_) {
+          // State memori tetap mencegah file HTML dipublikasikan pada sesi ini.
+        }
+        return;
+      }
+      _downloadContentErrors.remove(task.taskId);
+      try {
+        await _storage.removeDownloadValidationError(task.taskId);
+      } catch (_) {
+        // Kegagalan membersihkan metadata lama tidak boleh menahan file valid.
+      }
+    } finally {
+      _validatingDownloads.remove(task.taskId);
+      _safeNotifyListeners();
+    }
+    await _publishCompletedDownload(task);
+  }
+
   Future<void> _publishCompletedDownload(DownloadTask task) async {
     if (_storage.getDownloadPublicPath(task.taskId) != null ||
+        _validatingDownloads.contains(task.taskId) ||
+        downloadContentError(task) != null ||
         !_publishingDownloads.add(task.taskId)) {
       return;
     }
@@ -317,10 +380,16 @@ class AnimeApiService extends ChangeNotifier {
       _publishingDownloads.contains(task.taskId);
 
   String? downloadPublishError(Task task) =>
-      _downloadPublishErrors[task.taskId];
+      downloadContentError(task) ?? _downloadPublishErrors[task.taskId];
+
+  String? downloadContentError(Task task) =>
+      _downloadContentErrors[task.taskId] ??
+      _storage.getDownloadValidationError(task.taskId);
 
   Future<bool> publishDownload(Task task) async {
-    if (task is! DownloadTask) return false;
+    if (task is! DownloadTask || downloadContentError(task) != null) {
+      return false;
+    }
     await _publishCompletedDownload(task);
     return _storage.getDownloadPublicPath(task.taskId) != null;
   }
@@ -526,7 +595,13 @@ class AnimeApiService extends ChangeNotifier {
         options: task.options,
       );
       final enqueued = await FileDownloader().enqueue(retryTask);
-      if (enqueued) await removeDownloadRecord(task.taskId);
+      if (enqueued) {
+        if (downloadContentError(task) != null) {
+          await deleteDownloadedFile(task);
+        } else {
+          await removeDownloadRecord(task.taskId);
+        }
+      }
       return enqueued;
     } finally {
       _enqueueingDownloads.remove(retryKey);
@@ -536,6 +611,7 @@ class AnimeApiService extends ChangeNotifier {
   Future<bool> cancelDownload(Task task) => FileDownloader().cancel(task);
 
   Future<bool> openDownload(Task task) {
+    if (downloadContentError(task) != null) return Future.value(false);
     final publicPath = _storage.getDownloadPublicPath(task.taskId);
     return publicPath == null
         ? FileDownloader().openFile(task: task)
@@ -547,7 +623,9 @@ class AnimeApiService extends ChangeNotifier {
 
   Future<void> removeDownloadRecord(String taskId) async {
     _downloadPublishErrors.remove(taskId);
+    _downloadContentErrors.remove(taskId);
     await _storage.removeDownloadPublicPath(taskId);
+    await _storage.removeDownloadValidationError(taskId);
     await FileDownloader().database.deleteRecordWithId(taskId);
   }
 

@@ -69,6 +69,25 @@ void main() {
     );
   });
 
+  test(
+    'error validasi download tersimpan lokal dan dapat dibersihkan',
+    () async {
+      final storage = StorageService();
+      await storage.saveDownloadValidationError(
+        'task-html',
+        'Server mengirim halaman web.',
+      );
+
+      expect(
+        storage.getDownloadValidationError('task-html'),
+        'Server mengirim halaman web.',
+      );
+
+      await storage.removeDownloadValidationError('task-html');
+      expect(storage.getDownloadValidationError('task-html'), isNull);
+    },
+  );
+
   test('riwayat pencarian dapat dihapus per item tanpa peka huruf', () async {
     SharedPreferences.setMockInitialValues({});
     final storage = StorageService();

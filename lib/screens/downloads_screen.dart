@@ -14,7 +14,8 @@ class DownloadsScreen extends StatefulWidget {
   State<DownloadsScreen> createState() => _DownloadsScreenState();
 }
 
-class _DownloadsScreenState extends State<DownloadsScreen> {
+class _DownloadsScreenState extends State<DownloadsScreen>
+    with WidgetsBindingObserver {
   final _api = AnimeApiService();
   final _searchController = TextEditingController();
   StreamSubscription<TaskUpdate>? _subscription;
@@ -31,6 +32,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _subscription = _api.downloadUpdates.listen(
       _handleDownloadUpdate,
       onError: (Object error) {
@@ -44,11 +46,19 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _subscription?.cancel();
     _reloadDebounce?.cancel();
     _api.removeListener(_scheduleLoad);
     _searchController.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _reloadFromDatabase();
+    }
   }
 
   void _handleDownloadUpdate(TaskUpdate update) {
@@ -109,6 +119,11 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     }
   }
 
+  Future<void> _reloadFromDatabase() {
+    _liveProgress.clear();
+    return _load();
+  }
+
   Map<String, dynamic> _metadata(Task task) {
     try {
       if (task.metaData.isEmpty) return {};
@@ -137,12 +152,17 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     _ => AppTheme.ytRed,
   };
 
+  bool _isInvalidContent(TaskRecord record) =>
+      _api.downloadContentError(record.task) != null;
+
   bool _matchesFilter(TaskRecord record) => switch (_filter) {
     _DownloadFilter.all => true,
     _DownloadFilter.active => !record.status.isFinalState,
-    _DownloadFilter.complete => record.status == TaskStatus.complete,
+    _DownloadFilter.complete =>
+      record.status == TaskStatus.complete && !_isInvalidContent(record),
     _DownloadFilter.problem =>
-      record.status == TaskStatus.failed ||
+      _isInvalidContent(record) ||
+          record.status == TaskStatus.failed ||
           record.status == TaskStatus.notFound ||
           record.status == TaskStatus.canceled,
   };
@@ -210,6 +230,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     final records = _records
         .where(
           (record) =>
+              _isInvalidContent(record) ||
               record.status == TaskStatus.failed ||
               record.status == TaskStatus.notFound ||
               record.status == TaskStatus.canceled,
@@ -245,7 +266,14 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
     var failures = 0;
     for (final record in records) {
       try {
-        await _api.removeDownloadRecord(record.taskId);
+        final invalidContent = _isInvalidContent(record);
+        if (invalidContent) {
+          if (!await _api.deleteDownloadedFile(record.task)) {
+            failures++;
+          }
+        } else {
+          await _api.removeDownloadRecord(record.taskId);
+        }
       } catch (_) {
         failures++;
       }
@@ -316,6 +344,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
 
   String _recordStatusLabel(TaskRecord record) {
     try {
+      if (_isInvalidContent(record)) return 'Bukan file video';
       if (record.status == TaskStatus.complete &&
           _api.downloadPublicPath(record.task) == null) {
         if (_api.isPublishingDownload(record.task)) return 'Memindahkan';
@@ -438,11 +467,16 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
         .where((record) => !record.status.isFinalState)
         .length;
     final complete = _records
-        .where((record) => record.status == TaskStatus.complete)
+        .where(
+          (record) =>
+              record.status == TaskStatus.complete &&
+              !_isInvalidContent(record),
+        )
         .length;
     final problems = _records
         .where(
           (record) =>
+              _isInvalidContent(record) ||
               record.status == TaskStatus.failed ||
               record.status == TaskStatus.notFound ||
               record.status == TaskStatus.canceled,
@@ -577,7 +611,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
             ),
           IconButton(
             tooltip: 'Muat ulang',
-            onPressed: _refreshing ? null : _load,
+            onPressed: _refreshing ? null : _reloadFromDatabase,
             icon: const Icon(Icons.refresh),
           ),
           PopupMenuButton<String>(
@@ -708,7 +742,7 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                         );
                       }
                       return RefreshIndicator(
-                        onRefresh: _load,
+                        onRefresh: _reloadFromDatabase,
                         child: ListView.separated(
                           padding: const EdgeInsets.all(12),
                           itemCount: records.length,
@@ -717,18 +751,21 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
                             try {
                               final record = records[index];
                               final task = record.task;
+                              final invalidContent = _isInvalidContent(record);
                               return _DownloadCard(
                                 key: ValueKey(task.taskId),
                                 record: record,
                                 metadata: _metadata(task),
                                 statusLabel: _recordStatusLabel(record),
-                                statusColor:
-                                    record.status == TaskStatus.complete &&
-                                        _api.downloadPublicPath(task) == null
+                                statusColor: invalidContent
+                                    ? Colors.redAccent
+                                    : record.status == TaskStatus.complete &&
+                                          _api.downloadPublicPath(task) == null
                                     ? Colors.orangeAccent
                                     : _statusColor(record.status),
                                 publicPath: _api.downloadPublicPath(task),
                                 publishError: _api.downloadPublishError(task),
+                                isInvalidContent: invalidContent,
                                 isPublishing: _api.isPublishingDownload(task),
                                 liveProgress: _liveProgress[task.taskId],
                                 onOpen: () => _run(
@@ -827,6 +864,7 @@ class _DownloadCard extends StatelessWidget {
   final Color statusColor;
   final String? publicPath;
   final String? publishError;
+  final bool isInvalidContent;
   final bool isPublishing;
   final TaskProgressUpdate? liveProgress;
   final VoidCallback onOpen;
@@ -845,6 +883,7 @@ class _DownloadCard extends StatelessWidget {
     required this.statusColor,
     required this.publicPath,
     required this.publishError,
+    required this.isInvalidContent,
     required this.isPublishing,
     required this.liveProgress,
     required this.onOpen,
@@ -1027,7 +1066,9 @@ class _DownloadCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   record.status == TaskStatus.complete
-                      ? publicPath == null
+                      ? isInvalidContent
+                            ? 'File ditolak validasi keamanan'
+                            : publicPath == null
                             ? isPublishing
                                   ? 'Memindahkan ke Download/AnimeTube…'
                                   : 'File siap di penyimpanan privat'
@@ -1075,7 +1116,7 @@ class _DownloadCard extends StatelessWidget {
             spacing: 6,
             runSpacing: 2,
             children: [
-              if (record.status == TaskStatus.complete)
+              if (record.status == TaskStatus.complete && !isInvalidContent)
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
                     backgroundColor: Colors.green,
@@ -1110,7 +1151,8 @@ class _DownloadCard extends StatelessWidget {
                     style: TextStyle(fontSize: 12),
                   ),
                 ),
-              if (record.status == TaskStatus.failed ||
+              if (isInvalidContent ||
+                  record.status == TaskStatus.failed ||
                   record.status == TaskStatus.notFound)
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
@@ -1125,6 +1167,7 @@ class _DownloadCard extends StatelessWidget {
                   ),
                 ),
               if (record.status == TaskStatus.complete &&
+                  !isInvalidContent &&
                   publicPath == null &&
                   !isPublishing)
                 OutlinedButton.icon(

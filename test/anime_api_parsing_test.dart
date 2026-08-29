@@ -43,6 +43,31 @@ void main() {
     expect(service.downloadUpdates.isBroadcast, isTrue);
   });
 
+  test('validasi download menolak halaman web dan menerima media', () {
+    expect(
+      AnimeApiService.downloadResponseValidationError(
+        mimeType: 'text/html; charset=utf-8',
+      ),
+      contains('bukan file video'),
+    );
+    expect(
+      AnimeApiService.downloadResponseValidationError(
+        responseHeaders: {'content-type': 'application/json'},
+      ),
+      isNotNull,
+    );
+    expect(
+      AnimeApiService.downloadResponseValidationError(mimeType: 'video/mp4'),
+      isNull,
+    );
+    expect(
+      AnimeApiService.downloadResponseValidationError(
+        mimeType: 'application/octet-stream',
+      ),
+      isNull,
+    );
+  });
+
   test('model lokal menormalisasi angka rusak tanpa melempar exception', () {
     final item = WatchHistoryItem.fromJson({
       'animeId': 42,

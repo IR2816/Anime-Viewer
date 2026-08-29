@@ -44,6 +44,8 @@ class StorageService extends ChangeNotifier {
   static const String _keyAutoplayNext = 'yt_autoplay_next';
   static const String _keyProviderHealth = 'yt_provider_health';
   static const String _keyDownloadPublicPaths = 'yt_download_public_paths';
+  static const String _keyDownloadValidationErrors =
+      'yt_download_validation_errors';
 
   static const String backupFormat = 'animetube-local-backup';
   static const int backupVersion = 1;
@@ -469,6 +471,37 @@ class StorageService extends ChangeNotifier {
     if (!_isInitialized) await init();
     final paths = _downloadPublicPaths()..remove(taskId);
     await _prefs.setString(_keyDownloadPublicPaths, json.encode(paths));
+    notifyListeners();
+  }
+
+  Map<String, String> _downloadValidationErrors() {
+    if (!_isInitialized) return {};
+    final raw = _prefs.getString(_keyDownloadValidationErrors);
+    if (raw == null) return {};
+    try {
+      return Map<String, String>.from(json.decode(raw) as Map);
+    } catch (_) {
+      return {};
+    }
+  }
+
+  String? getDownloadValidationError(String taskId) =>
+      _downloadValidationErrors()[taskId];
+
+  Future<void> saveDownloadValidationError(
+    String taskId,
+    String message,
+  ) async {
+    if (!_isInitialized) await init();
+    final errors = _downloadValidationErrors()..[taskId] = message;
+    await _prefs.setString(_keyDownloadValidationErrors, json.encode(errors));
+    notifyListeners();
+  }
+
+  Future<void> removeDownloadValidationError(String taskId) async {
+    if (!_isInitialized) await init();
+    final errors = _downloadValidationErrors()..remove(taskId);
+    await _prefs.setString(_keyDownloadValidationErrors, json.encode(errors));
     notifyListeners();
   }
 
