@@ -10,14 +10,24 @@ AnimeTube adalah aplikasi Flutter untuk mencari, menjelajahi, dan menonton anime
 - Beranda anime ongoing dan completed dengan feed responsif.
 - Dua belas sumber streaming yang dapat dipilih: **Otakudesu, Samehadaku, Donghua, Animasu, Anoboy, Oploverz, Anime Indo, Animekuindo, Donghub, Animekompi, Winbu**, dan **Nekopoi (18+, opsional)**.
 - Pemilih sumber berbentuk bottom sheet yang dapat dicari, dikelompokkan berdasarkan jenis konten, menampilkan kemampuan tiap sumber, dan tetap nyaman di layar kecil.
-- Pencarian anime beserta riwayat pencarian lokal.
+- Pencarian terpadu untuk koleksi, history, Like, folder, antrean, video offline, dan hasil provider; request online hanya dibuat setelah tombol Cari ditekan.
 - Detail anime, daftar episode, sinopsis, genre, status, dan rekomendasi.
 - Pemutaran video di dalam aplikasi melalui native player atau WebView, tergantung jenis URL server.
 - Pemilihan server streaming dan melanjutkan posisi terakhir pada stream native.
 - Koleksi, Tonton Nanti, Like, dan riwayat tontonan yang tersimpan secara lokal.
-- Status progress: Belum mulai, Menonton, atau Selesai ditonton.
+- Progress lokal otomatis sekitar setiap lima detik dan saat aplikasi masuk
+  background/layar tonton ditutup, dengan status Sudah dibuka, Lanjut mm:ss,
+  atau Selesai ditonton. Timeline WebView dicatat jika provider mengeksposnya.
+- Detail seri menampilkan posisi terakhir per episode; detail episode memakai
+  centang untuk selesai dan ikon jam ringkas untuk tontonan belum selesai.
+- Smart resume mengabaikan 30 detik awal, sleep timer dapat menjeda pemutaran,
+  dan player inline menyediakan kunci sentuhan untuk mencegah salah tap.
+- Status episode dapat diubah massal dari detail seri dan filter `Lanjut
+  Nonton` mengumpulkan progress yang belum selesai secara lokal.
 - Shelf **Lanjutkan Menonton** tanpa request API tambahan.
-- Backup dan restore Koleksi, Tonton Nanti, Like, pencarian, serta progress melalui JSON lokal.
+- Backup dan restore melalui clipboard JSON atau file `.animetube-backup` Android.
+- Download Manager persisten dengan perpustakaan offline, pause/resume/retry, batas concurrency/ruang, cleanup episode selesai, dan pemutaran `content://` di dalam aplikasi.
+- Mode hemat data, pemulihan sesi terakhir, Picture-in-Picture, Privacy Shield, dan kontrol media notification Android yang opt-in.
 - Bagikan detail episode melalui clipboard.
 - Tautan unduhan dapat dibuka di browser atau disalin untuk ADM/downloader lain.
 - UI responsif untuk layar kecil dan proxy poster khusus Flutter Web untuk sumber yang terkena CORS.
@@ -36,6 +46,7 @@ AnimeTube adalah aplikasi Flutter untuk mencari, menjelajahi, dan menonton anime
 - `webview_flutter` untuk halaman/embed video
 - `shared_preferences` untuk data lokal
 - `cached_network_image` untuk cache poster
+- `background_downloader` untuk antrean dan perpustakaan media offline Android
 
 ## Persyaratan
 
@@ -132,10 +143,13 @@ AnimeTube tidak memiliki akun atau sinkronisasi cloud. Berikut data yang disimpa
 - riwayat dan progress tontonan;
 - status bahwa peringatan rate limit sudah dibaca.
 - status pengakuan usia untuk provider konten dewasa.
+- folder koleksi, antrean putar, marker OP/ED, serta preferensi player/download;
+- route detail/player terakhir selama maksimal tujuh hari;
+- metadata/path lokal Download Manager—file videonya tetap berada di `Download/AnimeTube` dan tidak masuk backup.
 
 Menghapus data aplikasi akan menghapus seluruh data lokal tersebut.
 
-Untuk memindahkan data, buka tab **Anda → Cadangkan & Pulihkan**. Salin JSON backup ke catatan pribadi, lalu salin kembali seluruh JSON tersebut dan pilih **Pulihkan dari clipboard** pada perangkat tujuan. Backup tidak berisi password, credential, atau cache API.
+Untuk memindahkan data, buka tab **Anda → Cadangkan & Pulihkan**. Pada Android, simpan/pilih file `.animetube-backup`; clipboard JSON tetap tersedia sebagai fallback lintas-platform. Backup tidak berisi password, credential, cache API, URL stream, atau file video.
 
 ## Pemeriksaan sebelum commit
 

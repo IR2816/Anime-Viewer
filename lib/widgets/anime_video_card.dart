@@ -8,12 +8,19 @@ import '../screens/watch_screen.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import '../utils/image_helper.dart';
+import 'anime_glass_surface.dart';
 
 class AnimeVideoCard extends StatelessWidget {
   final AnimeItem item;
   final VoidCallback? onTap;
+  final bool openAsSavedSeries;
 
-  const AnimeVideoCard({super.key, required this.item, this.onTap});
+  const AnimeVideoCard({
+    super.key,
+    required this.item,
+    this.onTap,
+    this.openAsSavedSeries = false,
+  });
 
   void _openDetail(BuildContext context) {
     final rawDirectEpisodeId = item.directEpisodeId?.trim();
@@ -21,11 +28,18 @@ class AnimeVideoCard extends StatelessWidget {
         rawDirectEpisodeId == null || rawDirectEpisodeId.isEmpty
         ? null
         : rawDirectEpisodeId;
+    final hasSeparateSeries =
+        item.animeId.trim().isNotEmpty && item.animeId != directEpisodeId;
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => directEpisodeId == null
-            ? AnimeDetailScreen(item: item, autoPlayFirstEpisode: true)
+        builder: (_) => openAsSavedSeries && hasSeparateSeries
+            ? AnimeDetailScreen(item: item)
+            : directEpisodeId == null
+            ? AnimeDetailScreen(
+                item: item,
+                autoPlayFirstEpisode: !openAsSavedSeries,
+              )
             : WatchScreen(
                 episodeSlug: directEpisodeId,
                 animeTitle: item.title,
@@ -36,6 +50,13 @@ class AnimeVideoCard extends StatelessWidget {
                 provider: item.provider,
               ),
       ),
+    );
+  }
+
+  void _openSeriesDetail(BuildContext context) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => AnimeDetailScreen(item: item)),
     );
   }
 
@@ -132,6 +153,14 @@ class AnimeVideoCard extends StatelessWidget {
                 },
               ),
               _MenuAction(
+                icon: Icons.folder_copy_outlined,
+                title: 'Atur folder koleksi',
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _showFolderPicker(context);
+                },
+              ),
+              _MenuAction(
                 icon: isSubscribed
                     ? Icons.favorite_rounded
                     : Icons.favorite_border_rounded,
@@ -160,9 +189,60 @@ class AnimeVideoCard extends StatelessWidget {
                 title: 'Buka detail anime',
                 onTap: () {
                   Navigator.pop(sheetContext);
-                  _openDetail(context);
+                  _openSeriesDetail(context);
                 },
               ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showFolderPicker(BuildContext context) async {
+    final storage = StorageService();
+    final folders = storage.getCollectionFolders();
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.folder_copy_outlined),
+                title: Text('Folder Koleksi'),
+                subtitle: Text('Pilih untuk menambah atau menghapus anime.'),
+              ),
+              if (folders.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 14),
+                  child: Text('Buat folder dari tab Koleksi terlebih dahulu.'),
+                )
+              else
+                ...folders.entries.map((entry) {
+                  final selected = entry.value.any(
+                    (saved) =>
+                        saved.provider == item.provider &&
+                        saved.animeId == item.animeId,
+                  );
+                  return CheckboxListTile(
+                    value: selected,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(entry.key),
+                    subtitle: Text('${entry.value.length} anime'),
+                    onChanged: (_) async {
+                      await storage.toggleItemInCollectionFolder(
+                        entry.key,
+                        item,
+                      );
+                      if (sheetContext.mounted) Navigator.pop(sheetContext);
+                    },
+                  );
+                }),
             ],
           ),
         ),
@@ -192,19 +272,25 @@ class AnimeVideoCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final provider = AnimeProviders.byId(item.provider);
-    return Container(
+    return AnimeGlassSurface(
       height: 170,
       margin: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-      decoration: BoxDecoration(
-        color: AppTheme.ytSurface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppTheme.ytBorder, width: 0.7),
-      ),
-      clipBehavior: Clip.antiAlias,
+      borderRadius: BorderRadius.circular(20),
+      color: AppTheme.glassSurface,
+      blurSigma: 0,
+      border: Border.all(color: AppTheme.glassBorder, width: 0.8),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: 0.18),
+          blurRadius: 18,
+          offset: const Offset(0, 7),
+        ),
+      ],
       child: Material(
         color: Colors.transparent,
         child: InkWell(
           onTap: onTap ?? () => _openDetail(context),
+          onLongPress: () => _showMoreMenu(context),
           child: Row(
             children: [
               SizedBox(
@@ -247,19 +333,22 @@ class AnimeVideoCard extends StatelessWidget {
                     Positioned(
                       left: 8,
                       bottom: 8,
-                      child: Container(
+                      child: AnimeGlassSurface(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 7,
                           vertical: 4,
                         ),
-                        decoration: BoxDecoration(
-                          color: AppTheme.ytRed,
-                          borderRadius: BorderRadius.circular(8),
+                        color: AppTheme.glassChrome.withValues(alpha: 0.82),
+                        borderRadius: BorderRadius.circular(9),
+                        blurSigma: 10,
+                        border: Border.all(
+                          color: AppTheme.ytRed.withValues(alpha: 0.7),
+                          width: 0.8,
                         ),
                         child: Text(
                           _episodeLabel,
                           style: const TextStyle(
-                            color: Colors.white,
+                            color: AppTheme.ytRed,
                             fontSize: 9,
                             fontWeight: FontWeight.w900,
                             letterSpacing: 0.35,

@@ -1,5 +1,9 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 import 'package:chewie/chewie.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -8,6 +12,8 @@ import '../models/anime_model.dart';
 import '../theme/app_theme.dart';
 import '../utils/image_helper.dart';
 import '../utils/player_navigation_guard.dart';
+import '../services/picture_in_picture_service.dart';
+import '../services/storage_service.dart';
 
 class VideoPlayerEmbed extends StatefulWidget {
   final String? streamUrl;
@@ -20,6 +26,10 @@ class VideoPlayerEmbed extends StatefulWidget {
   final VoidCallback? onPlaybackCompleted;
   final void Function(String message)? onPlaybackError;
   final Duration initialPosition;
+  final Duration? introEnd;
+  final Duration? outroStart;
+  final String mediaTitle;
+  final int pauseSignal;
 
   const VideoPlayerEmbed({
     super.key,
@@ -33,6 +43,10 @@ class VideoPlayerEmbed extends StatefulWidget {
     this.onPlaybackCompleted,
     this.onPlaybackError,
     this.initialPosition = Duration.zero,
+    this.introEnd,
+    this.outroStart,
+    this.mediaTitle = 'AnimeTube',
+    this.pauseSignal = 0,
   });
 
   @override
@@ -56,6 +70,17 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
   bool _webErrorReported = false;
   bool _nativeErrorReported = false;
   int _playerGeneration = 0;
+  bool _webLandscapeFullscreen = false;
+  bool _introSkipped = false;
+  bool _outroTriggered = false;
+  TapDownDetails? _lastDoubleTap;
+  String? _gestureFeedback;
+  Timer? _gestureFeedbackTimer;
+  bool _verticalGestureOnRight = false;
+  double _verticalGestureValue = 0.5;
+  StreamSubscription<String>? _mediaActionSubscription;
+  bool? _lastNotifiedPlaying;
+  bool _controlsLocked = false;
 
   // ── Player mode
   _PlayerMode _mode = _PlayerMode.placeholder;
@@ -63,6 +88,9 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
   @override
   void initState() {
     super.initState();
+    _mediaActionSubscription = PictureInPictureService().mediaActions.listen(
+      _handleMediaAction,
+    );
     if (widget.streamUrl != null && widget.streamUrl!.isNotEmpty) {
       _initPlayer(widget.streamUrl!);
     }
@@ -80,21 +108,63 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
         setState(() => _mode = _PlayerMode.placeholder);
       }
     }
+    if (oldWidget.pauseSignal != widget.pauseSignal) {
+      _pausePlayback();
+    }
+  }
+
+  Future<void> _pausePlayback() async {
+    await _videoController?.pause();
+    try {
+      await _webController?.runJavaScript(
+        "document.querySelectorAll('video').forEach((video) => video.pause());",
+      );
+    } catch (_) {
+      // Iframe lintas-origin mungkin tidak mengekspos elemen videonya.
+    }
   }
 
   @override
   void dispose() {
+    _mediaActionSubscription?.cancel();
+    PictureInPictureService().clearMediaPlayback();
     _disposeControllers();
     super.dispose();
   }
 
   void _disposeControllers() {
+    if (_webLandscapeFullscreen) {
+      _webLandscapeFullscreen = false;
+      SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.portraitUp,
+      ]);
+    }
     _playerGeneration++;
+    _gestureFeedbackTimer?.cancel();
     _videoController?.removeListener(_reportPlaybackProgress);
     _chewieController?.dispose();
     _videoController?.dispose();
     _chewieController = null;
     _videoController = null;
+    _lastNotifiedPlaying = null;
+  }
+
+  void _handleMediaAction(String action) {
+    final controller = _videoController;
+    if (controller == null || !controller.value.isInitialized) return;
+    switch (action) {
+      case 'play':
+        controller.play();
+        break;
+      case 'pause':
+        controller.pause();
+        break;
+      case 'next':
+        widget.onPlaybackCompleted?.call();
+        break;
+      case 'open':
+        break;
+    }
   }
 
   void _reportPlaybackProgress() {
@@ -108,8 +178,43 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
       return;
     }
     if (!controller.value.isInitialized) return;
+    final playing = controller.value.isPlaying;
+    final mediaNotificationEnabled = StorageService()
+        .getMediaNotificationEnabled();
+    if (mediaNotificationEnabled && _lastNotifiedPlaying != playing) {
+      _lastNotifiedPlaying = playing;
+      unawaited(
+        PictureInPictureService().setMediaPlayback(
+          title: widget.mediaTitle,
+          playing: playing,
+        ),
+      );
+    } else if (!mediaNotificationEnabled && _lastNotifiedPlaying != null) {
+      _lastNotifiedPlaying = null;
+      unawaited(PictureInPictureService().clearMediaPlayback());
+    }
     final duration = controller.value.duration;
     if (duration <= Duration.zero) return;
+    final introEnd = widget.introEnd;
+    if (!_introSkipped &&
+        introEnd != null &&
+        introEnd > Duration.zero &&
+        controller.value.position > Duration.zero &&
+        controller.value.position < introEnd) {
+      _introSkipped = true;
+      controller.seekTo(introEnd);
+      return;
+    }
+    final outroStart = widget.outroStart;
+    if (!_outroTriggered &&
+        outroStart != null &&
+        outroStart > Duration.zero &&
+        controller.value.position >= outroStart) {
+      _outroTriggered = true;
+      _completionReported = true;
+      widget.onPlaybackCompleted?.call();
+      return;
+    }
     widget.onPlaybackProgress?.call(controller.value.position, duration);
     if (!_completionReported &&
         controller.value.position >= duration - const Duration(seconds: 2)) {
@@ -120,7 +225,8 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
 
   void _initPlayer(String url) {
     final generation = ++_playerGeneration;
-    if (ImageHelper.isDirectStreamUrl(url)) {
+    final scheme = Uri.tryParse(url)?.scheme.toLowerCase();
+    if (scheme == 'content' || ImageHelper.isDirectStreamUrl(url)) {
       _initNativePlayer(url, generation);
     } else {
       _initWebViewPlayer(url, generation);
@@ -137,19 +243,25 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
       _isNativeLoading = true;
       _nativeError = null;
       _completionReported = false;
+      _introSkipped = false;
+      _outroTriggered = false;
       _nativeErrorReported = false;
     });
 
     VideoPlayerController? pendingController;
     try {
       final uri = Uri.parse(url);
-      final ctrl = VideoPlayerController.networkUrl(
-        uri,
-        httpHeaders: {
-          'User-Agent': 'Mozilla/5.0 (AnimeViewer/1.0)',
-          'Referer': 'https://otakudesu.cloud/',
-        },
-      );
+      final ctrl =
+          uri.scheme == 'content' &&
+              defaultTargetPlatform == TargetPlatform.android
+          ? VideoPlayerController.contentUri(uri)
+          : VideoPlayerController.networkUrl(
+              uri,
+              httpHeaders: {
+                'User-Agent': 'Mozilla/5.0 (AnimeViewer/1.0)',
+                'Referer': 'https://otakudesu.cloud/',
+              },
+            );
       pendingController = ctrl;
 
       await ctrl.initialize();
@@ -176,8 +288,14 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
         autoPlay: true,
         looping: false,
         allowFullScreen: true,
+        deviceOrientationsOnEnterFullScreen: const [
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ],
+        deviceOrientationsAfterFullScreen: const [DeviceOrientation.portraitUp],
         allowMuting: true,
         showControls: true,
+        playbackSpeeds: const [0.5, 0.75, 1.0, 1.25, 1.5, 2.0],
         materialProgressColors: ChewieProgressColors(
           playedColor: AppTheme.ytRed,
           handleColor: AppTheme.ytRed,
@@ -227,6 +345,7 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
       _mode = _PlayerMode.webview;
       _webLoading = true;
       _blockedNavigationCount = 0;
+      _completionReported = false;
       _webErrorReported = false;
     });
 
@@ -237,6 +356,38 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
       _webController = WebViewController()
         ..setJavaScriptMode(JavaScriptMode.unrestricted)
         ..setBackgroundColor(Colors.black)
+        ..addJavaScriptChannel(
+          'AnimeTubeFullscreen',
+          onMessageReceived: (message) {
+            if (generation != _playerGeneration) return;
+            _handleWebFullscreenMessage(message.message);
+          },
+        )
+        ..addJavaScriptChannel(
+          'AnimeTubePlayback',
+          onMessageReceived: (message) {
+            if (generation != _playerGeneration) return;
+            if (message.message == 'ended') {
+              if (_completionReported) return;
+              _completionReported = true;
+              widget.onPlaybackCompleted?.call();
+              return;
+            }
+            try {
+              final payload = json.decode(message.message);
+              if (payload is! Map || payload['type'] != 'progress') return;
+              final position = (payload['position'] as num?)?.toInt() ?? 0;
+              final duration = (payload['duration'] as num?)?.toInt() ?? 0;
+              if (duration <= 0 || position < 0) return;
+              widget.onPlaybackProgress?.call(
+                Duration(seconds: position.clamp(0, duration)),
+                Duration(seconds: duration),
+              );
+            } catch (_) {
+              // Pesan provider yang tidak sesuai kontrak diabaikan.
+            }
+          },
+        )
         ..setNavigationDelegate(
           NavigationDelegate(
             onPageStarted: (_) {
@@ -249,6 +400,12 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
               _webInitialLoadFinished = true;
               _webController
                   ?.runJavaScript(PlayerNavigationGuard.hardeningScript)
+                  .catchError((_) {});
+              _webController
+                  ?.runJavaScript(PlayerNavigationGuard.fullscreenBridgeScript)
+                  .catchError((_) {});
+              _webController
+                  ?.runJavaScript(PlayerNavigationGuard.playbackBridgeScript)
                   .catchError((_) {});
               if (mounted) setState(() => _webLoading = false);
             },
@@ -293,11 +450,78 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
   // ────────────────────────────────────────────────
   // HELPERS
   // ────────────────────────────────────────────────
+  void _handleWebFullscreenMessage(String message) {
+    if (kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.android &&
+            defaultTargetPlatform != TargetPlatform.iOS)) {
+      return;
+    }
+    if (message == 'enter') {
+      _webLandscapeFullscreen = true;
+      SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    } else if (message == 'exit') {
+      _webLandscapeFullscreen = false;
+      SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.portraitUp,
+      ]);
+    }
+  }
+
   void _retryInApp() {
     final url = widget.streamUrl;
     if (url == null || url.isEmpty) return;
     _disposeControllers();
     _initPlayer(url);
+  }
+
+  void _handleNativeDoubleTap(double width) {
+    final controller = _videoController;
+    final details = _lastDoubleTap;
+    if (controller == null ||
+        details == null ||
+        !controller.value.isInitialized) {
+      return;
+    }
+    final backwards = details.localPosition.dx < width / 2;
+    final delta = Duration(seconds: backwards ? -10 : 10);
+    final targetMs = (controller.value.position + delta).inMilliseconds.clamp(
+      0,
+      controller.value.duration.inMilliseconds,
+    );
+    controller.seekTo(Duration(milliseconds: targetMs));
+    _gestureFeedbackTimer?.cancel();
+    setState(() => _gestureFeedback = backwards ? '-10 detik' : '+10 detik');
+    _gestureFeedbackTimer = Timer(const Duration(milliseconds: 850), () {
+      if (mounted) setState(() => _gestureFeedback = null);
+    });
+  }
+
+  void _startVerticalGesture(DragStartDetails details, double width) {
+    _verticalGestureOnRight = details.localPosition.dx >= width / 2;
+    _verticalGestureValue = _verticalGestureOnRight
+        ? (_videoController?.value.volume ?? 0.5)
+        : 0.5;
+  }
+
+  void _updateVerticalGesture(DragUpdateDetails details) {
+    _verticalGestureValue = (_verticalGestureValue - details.delta.dy / 220)
+        .clamp(0.05, 1.0);
+    if (_verticalGestureOnRight) {
+      _videoController?.setVolume(_verticalGestureValue);
+    } else {
+      PictureInPictureService().setScreenBrightness(_verticalGestureValue);
+    }
+    _gestureFeedbackTimer?.cancel();
+    setState(
+      () => _gestureFeedback =
+          '${_verticalGestureOnRight ? 'Volume' : 'Kecerahan'} ${(_verticalGestureValue * 100).round()}%',
+    );
+    _gestureFeedbackTimer = Timer(const Duration(milliseconds: 850), () {
+      if (mounted) setState(() => _gestureFeedback = null);
+    });
   }
 
   void _showServerSheet() {
@@ -494,6 +718,14 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
           children: [
             // ── Main player area
             _buildPlayerArea(hasUrl),
+            if (_controlsLocked)
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => setState(() => _controlsLocked = false),
+                  child: Container(color: Colors.transparent),
+                ),
+              ),
 
             // ── Top-right controls overlay (server picker + external open)
             Positioned(
@@ -503,7 +735,9 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
                 children: [
                   // Server picker badge
                   GestureDetector(
-                    onTap: _showServerSheet,
+                    onTap: _controlsLocked
+                        ? () => setState(() => _controlsLocked = false)
+                        : _showServerSheet,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
@@ -529,6 +763,20 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
                           ),
                         ],
                       ),
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                  IconButton.filledTonal(
+                    tooltip: _controlsLocked
+                        ? 'Buka kunci kontrol'
+                        : 'Kunci sentuhan player',
+                    onPressed: () =>
+                        setState(() => _controlsLocked = !_controlsLocked),
+                    icon: Icon(
+                      _controlsLocked
+                          ? Icons.lock_rounded
+                          : Icons.lock_open_rounded,
+                      size: 17,
                     ),
                   ),
                 ],
@@ -582,7 +830,42 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
         if (_nativeError != null || _chewieController == null) {
           return _buildErrorWidget(_nativeError ?? 'Controller tidak tersedia');
         }
-        return Chewie(controller: _chewieController!);
+        return LayoutBuilder(
+          builder: (context, constraints) => GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onDoubleTapDown: (details) => _lastDoubleTap = details,
+            onDoubleTap: () => _handleNativeDoubleTap(constraints.maxWidth),
+            onVerticalDragStart: (details) =>
+                _startVerticalGesture(details, constraints.maxWidth),
+            onVerticalDragUpdate: _updateVerticalGesture,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Chewie(controller: _chewieController!),
+                if (_gestureFeedback != null)
+                  Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.72),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        _gestureFeedback!,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
 
       // ── WebView embed
       case _PlayerMode.webview:

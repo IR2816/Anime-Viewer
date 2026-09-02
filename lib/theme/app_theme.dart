@@ -5,9 +5,13 @@ class AppTheme {
   // AnimeTube visual system. Legacy yt* names are kept to avoid duplicating
   // color decisions throughout widgets while the brand moves beyond YouTube.
   static const Color ytBackground = Color(0xFF080B12);
-  static const Color ytSurface = Color(0xFF111722);
-  static const Color ytSurfaceElevated = Color(0xFF182130);
-  static const Color ytBorder = Color(0xFF263246);
+  static const Color ytSurface = Color(0xE6111722);
+  static const Color ytSurfaceElevated = Color(0xF0182130);
+  static const Color ytBorder = Color(0xFF2D3A50);
+  static const Color glassSurface = Color(0xC7141C2A);
+  static const Color glassChrome = Color(0xD90D131E);
+  static const Color glassBorder = Color(0x665D6D87);
+  static const Color glassHighlight = Color(0x338DA2C2);
   static const Color ytRed = Color(0xFFFF4D6D);
   static const Color ytRedDark = Color(0xFFE2385C);
   static const Color brandPurple = Color(0xFF9A7BFF);
@@ -79,7 +83,7 @@ class AppTheme {
             ),
           ),
       appBarTheme: const AppBarTheme(
-        backgroundColor: ytBackground,
+        backgroundColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
         iconTheme: IconThemeData(color: ytTextPrimary),
@@ -116,12 +120,12 @@ class AppTheme {
         ),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: ytSurfaceElevated,
+        backgroundColor: glassChrome,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       ),
       bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: ytSurfaceElevated,
-        modalBackgroundColor: ytSurfaceElevated,
+        backgroundColor: glassChrome,
+        modalBackgroundColor: glassChrome,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),
@@ -188,7 +192,7 @@ class AppTheme {
       ),
       navigationBarTheme: NavigationBarThemeData(
         height: 72,
-        backgroundColor: const Color(0xF2111722),
+        backgroundColor: Colors.transparent,
         indicatorColor: ytRed.withValues(alpha: 0.16),
         labelTextStyle: WidgetStateProperty.resolveWith(
           (states) => TextStyle(

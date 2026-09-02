@@ -42,10 +42,35 @@ class StorageService extends ChangeNotifier {
   static const String _keyApiRequestTimestamps = 'yt_api_request_timestamps';
   static const String _keyPreferredServers = 'yt_preferred_servers';
   static const String _keyAutoplayNext = 'yt_autoplay_next';
+  static const String _keyPlaybackQueue = 'yt_playback_queue';
   static const String _keyProviderHealth = 'yt_provider_health';
   static const String _keyDownloadPublicPaths = 'yt_download_public_paths';
   static const String _keyDownloadValidationErrors =
       'yt_download_validation_errors';
+  static const String _keyMainTabIndex = 'yt_main_tab_index';
+  static const String _keyHomePageStates = 'yt_home_page_states';
+  static const String _keyExploreTabIndexes = 'yt_explore_tab_indexes';
+  static const String _keyPictureInPicture = 'yt_picture_in_picture';
+  static const String _keyWifiOnlyDownloads = 'yt_wifi_only_downloads';
+  static const String _keyDownloadRetries = 'yt_download_retries';
+  static const String _keyPreferredQuality = 'yt_preferred_quality';
+  static const String _keyTextScale = 'yt_text_scale';
+  static const String _keyPrivacyShield = 'yt_privacy_shield';
+  static const String _keyNextEpisodeCountdown = 'yt_next_episode_countdown';
+  static const String _keyPlaybackMarkers = 'yt_playback_markers';
+  static const String _keyCollectionFolders = 'yt_collection_folders';
+  static const String _keyDetailSnapshots = 'yt_detail_snapshots';
+  static const String _keySchemaVersion = 'yt_storage_schema_version';
+  static const String _keyDataSaver = 'yt_data_saver';
+  static const String _keyDownloadConcurrency = 'yt_download_concurrency';
+  static const String _keyMinimumFreeSpaceMb = 'yt_minimum_free_space_mb';
+  static const String _keyAutoDeleteWatchedDownloads =
+      'yt_auto_delete_watched_downloads';
+  static const String _keySessionRestoreEnabled = 'yt_session_restore_enabled';
+  static const String _keyLastContentRoute = 'yt_last_content_route';
+  static const String _keyMediaNotification = 'yt_media_notification';
+
+  static const int currentSchemaVersion = 2;
 
   static const String backupFormat = 'animetube-local-backup';
   static const int backupVersion = 1;
@@ -59,9 +84,41 @@ class StorageService extends ChangeNotifier {
   Future<void> init() async {
     if (_isInitialized) return;
     _prefs = await SharedPreferences.getInstance();
+    await _runMigrations();
     _isInitialized = true;
     _safeNotifyListeners();
   }
+
+  Future<void> _runMigrations() async {
+    var version = _prefs.getInt(_keySchemaVersion) ?? 0;
+    if (version < 1) {
+      final provider = _prefs.getString(_keyProvider);
+      if (provider == null || !AnimeProviders.isSelectable(provider)) {
+        await _prefs.setString(_keyProvider, AnimeProviders.fallbackId);
+      }
+      version = 1;
+    }
+    if (version < 2) {
+      const allowedQualities = {'auto', '360p', '480p', '720p', '1080p'};
+      final quality = _prefs.getString(_keyPreferredQuality);
+      if (quality != null && !allowedQualities.contains(quality)) {
+        await _prefs.setString(_keyPreferredQuality, 'auto');
+      }
+      await _prefs.setInt(
+        _keyDownloadConcurrency,
+        (_prefs.getInt(_keyDownloadConcurrency) ?? 2).clamp(1, 3),
+      );
+      await _prefs.setInt(
+        _keyMinimumFreeSpaceMb,
+        (_prefs.getInt(_keyMinimumFreeSpaceMb) ?? 512).clamp(128, 4096),
+      );
+      version = 2;
+    }
+    await _prefs.setInt(_keySchemaVersion, currentSchemaVersion);
+  }
+
+  int getStorageSchemaVersion() =>
+      _isInitialized ? _prefs.getInt(_keySchemaVersion) ?? 0 : 0;
 
   // ==========================================
   // SUBSCRIPTIONS / BOOKMARKS (KOLEKSI)
@@ -376,13 +433,561 @@ class StorageService extends ChangeNotifier {
   // ==========================================
 
   bool getAutoplayNext() {
-    if (!_isInitialized) return false;
-    return _prefs.getBool(_keyAutoplayNext) ?? false;
+    if (!_isInitialized) return true;
+    return _prefs.getBool(_keyAutoplayNext) ?? true;
   }
 
   Future<void> setAutoplayNext(bool enabled) async {
     if (!_isInitialized) await init();
     await _prefs.setBool(_keyAutoplayNext, enabled);
+    notifyListeners();
+  }
+
+  int getMainTabIndex() {
+    if (!_isInitialized) return 0;
+    return (_prefs.getInt(_keyMainTabIndex) ?? 0).clamp(0, 3);
+  }
+
+  Future<void> setMainTabIndex(int index) async {
+    if (!_isInitialized) await init();
+    await _prefs.setInt(_keyMainTabIndex, index.clamp(0, 3));
+  }
+
+  Map<String, dynamic> getHomePageState(String provider) {
+    if (!_isInitialized) return const {};
+    try {
+      final raw = _prefs.getString(_keyHomePageStates);
+      if (raw == null) return const {};
+      final states = json.decode(raw);
+      if (states is! Map) return const {};
+      final state = states[provider];
+      return state is Map
+          ? state.map((key, value) => MapEntry(key.toString(), value))
+          : const {};
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  Future<void> saveHomePageState(
+    String provider, {
+    required String category,
+    required double scrollOffset,
+    required int visibleItemCount,
+  }) async {
+    if (!_isInitialized) await init();
+    Map<String, dynamic> states = {};
+    try {
+      final raw = _prefs.getString(_keyHomePageStates);
+      final decoded = raw == null ? null : json.decode(raw);
+      if (decoded is Map) {
+        states = decoded.map((key, value) => MapEntry(key.toString(), value));
+      }
+    } catch (_) {}
+    states[provider] = {
+      'category': category,
+      'scrollOffset': scrollOffset.clamp(0, 1000000),
+      'visibleItemCount': visibleItemCount.clamp(10, 200),
+    };
+    await _prefs.setString(_keyHomePageStates, json.encode(states));
+  }
+
+  int getExploreTabIndex(String provider) {
+    if (!_isInitialized) return 0;
+    try {
+      final raw = _prefs.getString(_keyExploreTabIndexes);
+      final values = raw == null ? null : json.decode(raw);
+      if (values is Map && values[provider] is num) {
+        return (values[provider] as num).toInt().clamp(0, 2);
+      }
+    } catch (_) {}
+    return 0;
+  }
+
+  Future<void> setExploreTabIndex(String provider, int index) async {
+    if (!_isInitialized) await init();
+    Map<String, dynamic> values = {};
+    try {
+      final raw = _prefs.getString(_keyExploreTabIndexes);
+      final decoded = raw == null ? null : json.decode(raw);
+      if (decoded is Map) {
+        values = decoded.map((key, value) => MapEntry(key.toString(), value));
+      }
+    } catch (_) {}
+    values[provider] = index.clamp(0, 2);
+    await _prefs.setString(_keyExploreTabIndexes, json.encode(values));
+  }
+
+  bool getPictureInPictureEnabled() {
+    if (!_isInitialized) return false;
+    return _prefs.getBool(_keyPictureInPicture) ?? false;
+  }
+
+  Future<void> setPictureInPictureEnabled(bool enabled) async {
+    if (!_isInitialized) await init();
+    await _prefs.setBool(_keyPictureInPicture, enabled);
+    notifyListeners();
+  }
+
+  bool getWifiOnlyDownloads() =>
+      _isInitialized && (_prefs.getBool(_keyWifiOnlyDownloads) ?? false);
+
+  Future<void> setWifiOnlyDownloads(bool enabled) async {
+    if (!_isInitialized) await init();
+    await _prefs.setBool(_keyWifiOnlyDownloads, enabled);
+    notifyListeners();
+  }
+
+  int getDownloadRetries() => _isInitialized
+      ? (_prefs.getInt(_keyDownloadRetries) ?? 2).clamp(0, 5)
+      : 2;
+
+  Future<void> setDownloadRetries(int retries) async {
+    if (!_isInitialized) await init();
+    await _prefs.setInt(_keyDownloadRetries, retries.clamp(0, 5));
+    notifyListeners();
+  }
+
+  String getPreferredQuality() => _isInitialized
+      ? _prefs.getString(_keyPreferredQuality) ?? 'auto'
+      : 'auto';
+
+  Future<void> setPreferredQuality(String quality) async {
+    if (!_isInitialized) await init();
+    const allowed = {'auto', '360p', '480p', '720p', '1080p'};
+    await _prefs.setString(
+      _keyPreferredQuality,
+      allowed.contains(quality) ? quality : 'auto',
+    );
+    notifyListeners();
+  }
+
+  double getTextScale() => _isInitialized
+      ? (_prefs.getDouble(_keyTextScale) ?? 1.0).clamp(0.9, 1.3)
+      : 1.0;
+
+  Future<void> setTextScale(double scale) async {
+    if (!_isInitialized) await init();
+    await _prefs.setDouble(_keyTextScale, scale.clamp(0.9, 1.3));
+    notifyListeners();
+  }
+
+  bool getPrivacyShieldEnabled() =>
+      _isInitialized && (_prefs.getBool(_keyPrivacyShield) ?? false);
+
+  Future<void> setPrivacyShieldEnabled(bool enabled) async {
+    if (!_isInitialized) await init();
+    await _prefs.setBool(_keyPrivacyShield, enabled);
+    notifyListeners();
+  }
+
+  int getNextEpisodeCountdown() => _isInitialized
+      ? (_prefs.getInt(_keyNextEpisodeCountdown) ?? 5).clamp(0, 15)
+      : 5;
+
+  Future<void> setNextEpisodeCountdown(int seconds) async {
+    if (!_isInitialized) await init();
+    await _prefs.setInt(_keyNextEpisodeCountdown, seconds.clamp(0, 15));
+    notifyListeners();
+  }
+
+  bool getDataSaverEnabled() =>
+      _isInitialized && (_prefs.getBool(_keyDataSaver) ?? false);
+
+  Future<void> setDataSaverEnabled(bool enabled) async {
+    if (!_isInitialized) await init();
+    await _prefs.setBool(_keyDataSaver, enabled);
+    notifyListeners();
+  }
+
+  int getDownloadConcurrency() => _isInitialized
+      ? (_prefs.getInt(_keyDownloadConcurrency) ?? 2).clamp(1, 3)
+      : 2;
+
+  Future<void> setDownloadConcurrency(int value) async {
+    if (!_isInitialized) await init();
+    await _prefs.setInt(_keyDownloadConcurrency, value.clamp(1, 3));
+    notifyListeners();
+  }
+
+  int getMinimumFreeSpaceMb() => _isInitialized
+      ? (_prefs.getInt(_keyMinimumFreeSpaceMb) ?? 512).clamp(128, 4096)
+      : 512;
+
+  Future<void> setMinimumFreeSpaceMb(int value) async {
+    if (!_isInitialized) await init();
+    await _prefs.setInt(_keyMinimumFreeSpaceMb, value.clamp(128, 4096));
+    notifyListeners();
+  }
+
+  bool getAutoDeleteWatchedDownloads() =>
+      _isInitialized &&
+      (_prefs.getBool(_keyAutoDeleteWatchedDownloads) ?? false);
+
+  Future<void> setAutoDeleteWatchedDownloads(bool enabled) async {
+    if (!_isInitialized) await init();
+    await _prefs.setBool(_keyAutoDeleteWatchedDownloads, enabled);
+    notifyListeners();
+  }
+
+  bool getSessionRestoreEnabled() =>
+      !_isInitialized || (_prefs.getBool(_keySessionRestoreEnabled) ?? true);
+
+  Future<void> setSessionRestoreEnabled(bool enabled) async {
+    if (!_isInitialized) await init();
+    await _prefs.setBool(_keySessionRestoreEnabled, enabled);
+    if (!enabled) await _prefs.remove(_keyLastContentRoute);
+    notifyListeners();
+  }
+
+  Map<String, dynamic>? getLastContentRoute() {
+    if (!_isInitialized || !getSessionRestoreEnabled()) return null;
+    try {
+      final decoded = json.decode(
+        _prefs.getString(_keyLastContentRoute) ?? '{}',
+      );
+      if (decoded is! Map) return null;
+      final result = Map<String, dynamic>.from(decoded);
+      final savedAt = (result['savedAt'] as num?)?.toInt() ?? 0;
+      const maxAge = Duration(days: 7);
+      if (DateTime.now().millisecondsSinceEpoch - savedAt >
+          maxAge.inMilliseconds) {
+        return null;
+      }
+      return result;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveLastContentRoute(Map<String, dynamic> route) async {
+    if (!_isInitialized) await init();
+    if (!getSessionRestoreEnabled()) return;
+    final payload = <String, dynamic>{
+      ...route,
+      'savedAt': DateTime.now().millisecondsSinceEpoch,
+    };
+    await _prefs.setString(_keyLastContentRoute, json.encode(payload));
+  }
+
+  Future<void> clearLastContentRoute() async {
+    if (!_isInitialized) await init();
+    await _prefs.remove(_keyLastContentRoute);
+    notifyListeners();
+  }
+
+  bool getMediaNotificationEnabled() =>
+      _isInitialized && (_prefs.getBool(_keyMediaNotification) ?? false);
+
+  Future<void> setMediaNotificationEnabled(bool enabled) async {
+    if (!_isInitialized) await init();
+    await _prefs.setBool(_keyMediaNotification, enabled);
+    notifyListeners();
+  }
+
+  Map<String, int?> getPlaybackMarkers(String provider, String animeId) {
+    if (!_isInitialized) return const {};
+    try {
+      final decoded = json.decode(
+        _prefs.getString(_keyPlaybackMarkers) ?? '{}',
+      );
+      final value = decoded['$provider::$animeId'];
+      if (value is! Map) return const {};
+      return {
+        'introEnd': (value['introEnd'] as num?)?.toInt(),
+        'outroStart': (value['outroStart'] as num?)?.toInt(),
+      };
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  Future<void> savePlaybackMarkers(
+    String provider,
+    String animeId, {
+    int? introEnd,
+    int? outroStart,
+  }) async {
+    if (!_isInitialized) await init();
+    Map<String, dynamic> decoded = {};
+    try {
+      final value = json.decode(_prefs.getString(_keyPlaybackMarkers) ?? '{}');
+      if (value is Map) {
+        decoded = value.map((key, value) => MapEntry(key.toString(), value));
+      }
+    } catch (_) {}
+    final key = '$provider::$animeId';
+    if (introEnd == null && outroStart == null) {
+      decoded.remove(key);
+    } else {
+      decoded[key] = {
+        'introEnd': introEnd?.clamp(0, 7200),
+        'outroStart': outroStart?.clamp(0, 72000),
+      };
+    }
+    await _prefs.setString(_keyPlaybackMarkers, json.encode(decoded));
+    notifyListeners();
+  }
+
+  Map<String, List<AnimeItem>> getCollectionFolders() {
+    if (!_isInitialized) return const {};
+    try {
+      final decoded = json.decode(
+        _prefs.getString(_keyCollectionFolders) ?? '{}',
+      );
+      if (decoded is! Map) return const {};
+      return decoded.map((name, rawItems) {
+        final items = rawItems is List
+            ? rawItems
+                  .whereType<Map>()
+                  .map(
+                    (item) =>
+                        AnimeItem.fromJson(Map<String, dynamic>.from(item)),
+                  )
+                  .where((item) => item.animeId.isNotEmpty)
+                  .toList()
+            : <AnimeItem>[];
+        return MapEntry(name.toString(), items);
+      });
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  Future<void> createCollectionFolder(String name) async {
+    final clean = name.trim();
+    if (clean.isEmpty) return;
+    final folders = getCollectionFolders();
+    folders.putIfAbsent(clean, () => []);
+    await _saveCollectionFolders(folders);
+  }
+
+  Future<void> deleteCollectionFolder(String name) async {
+    final folders = getCollectionFolders()..remove(name);
+    await _saveCollectionFolders(folders);
+  }
+
+  Future<void> toggleItemInCollectionFolder(String name, AnimeItem item) async {
+    final folders = getCollectionFolders();
+    final items = folders.putIfAbsent(name, () => []);
+    final index = items.indexWhere(
+      (entry) =>
+          entry.provider == item.provider && entry.animeId == item.animeId,
+    );
+    if (index >= 0) {
+      items.removeAt(index);
+    } else {
+      items.insert(0, item);
+    }
+    await _saveCollectionFolders(folders);
+  }
+
+  Future<void> _saveCollectionFolders(
+    Map<String, List<AnimeItem>> folders,
+  ) async {
+    if (!_isInitialized) await init();
+    final encoded = folders.map(
+      (name, items) =>
+          MapEntry(name, items.take(200).map((item) => item.toJson()).toList()),
+    );
+    await _prefs.setString(_keyCollectionFolders, json.encode(encoded));
+    notifyListeners();
+  }
+
+  AnimeDetail? getDetailSnapshot(String provider, String animeId) {
+    if (!_isInitialized) return null;
+    try {
+      final decoded = json.decode(
+        _prefs.getString(_keyDetailSnapshots) ?? '{}',
+      );
+      final raw = decoded['$provider::$animeId'];
+      if (raw is! Map) return null;
+      final payload = Map<String, dynamic>.from(raw['data'] as Map);
+      return AnimeDetail.fromJson(payload, animeId, provider: provider);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveDetailSnapshot(AnimeDetail detail) async {
+    if (!_isInitialized) await init();
+    Map<String, dynamic> decoded = {};
+    try {
+      final raw = json.decode(_prefs.getString(_keyDetailSnapshots) ?? '{}');
+      if (raw is Map) {
+        decoded = raw.map((key, value) => MapEntry(key.toString(), value));
+      }
+    } catch (_) {}
+    final payload = detail.toJson();
+    if (payload['episodeList'] is List) {
+      payload['episodeList'] = (payload['episodeList'] as List)
+          .take(300)
+          .toList();
+    }
+    if (payload['recommendedAnimeList'] is List) {
+      payload['recommendedAnimeList'] =
+          (payload['recommendedAnimeList'] as List).take(20).toList();
+    }
+    decoded['${detail.provider}::${detail.animeId}'] = {
+      'savedAt': DateTime.now().millisecondsSinceEpoch,
+      'data': payload,
+    };
+    while (decoded.length > 30) {
+      decoded.remove(decoded.keys.first);
+    }
+    await _prefs.setString(_keyDetailSnapshots, json.encode(decoded));
+  }
+
+  List<AnimeItem> getPlaybackQueue() {
+    if (!_isInitialized) return [];
+    final raw = _prefs.getStringList(_keyPlaybackQueue) ?? [];
+    return raw
+        .map((value) {
+          try {
+            return AnimeItem.fromJson(json.decode(value));
+          } catch (_) {
+            return null;
+          }
+        })
+        .whereType<AnimeItem>()
+        .where(
+          (item) =>
+              item.directEpisodeId != null &&
+              item.directEpisodeId!.trim().isNotEmpty,
+        )
+        .toList();
+  }
+
+  bool isInPlaybackQueue(String episodeId, {String provider = 'otakudesu'}) {
+    if (episodeId.isEmpty || !_isInitialized) return false;
+    return getPlaybackQueue().any(
+      (item) => item.provider == provider && item.directEpisodeId == episodeId,
+    );
+  }
+
+  Future<bool> togglePlaybackQueue(AnimeItem item) async {
+    if (!_isInitialized) await init();
+    final episodeId = item.directEpisodeId?.trim() ?? '';
+    if (episodeId.isEmpty) return false;
+    final queue = getPlaybackQueue();
+    final index = queue.indexWhere(
+      (entry) =>
+          entry.provider == item.provider && entry.directEpisodeId == episodeId,
+    );
+    final added = index < 0;
+    if (added) {
+      queue.add(item);
+    } else {
+      queue.removeAt(index);
+    }
+    await _savePlaybackQueue(queue);
+    notifyListeners();
+    return added;
+  }
+
+  Future<void> removeFromPlaybackQueue(
+    String episodeId, {
+    String provider = 'otakudesu',
+  }) async {
+    if (!_isInitialized) await init();
+    final queue = getPlaybackQueue()
+      ..removeWhere(
+        (item) =>
+            item.provider == provider && item.directEpisodeId == episodeId,
+      );
+    await _savePlaybackQueue(queue);
+    notifyListeners();
+  }
+
+  Future<void> movePlaybackQueueItem(int oldIndex, int newIndex) async {
+    if (!_isInitialized) await init();
+    final queue = getPlaybackQueue();
+    if (oldIndex < 0 || oldIndex >= queue.length) return;
+    final target = newIndex > oldIndex ? newIndex - 1 : newIndex;
+    if (target < 0 || target >= queue.length) return;
+    final item = queue.removeAt(oldIndex);
+    queue.insert(target, item);
+    await _savePlaybackQueue(queue);
+    notifyListeners();
+  }
+
+  Future<void> clearPlaybackQueue() async {
+    if (!_isInitialized) await init();
+    await _prefs.remove(_keyPlaybackQueue);
+    notifyListeners();
+  }
+
+  Future<void> _savePlaybackQueue(List<AnimeItem> queue) =>
+      _prefs.setStringList(
+        _keyPlaybackQueue,
+        queue.map((item) => json.encode(item.toJson())).toList(),
+      );
+
+  Future<void> markEpisodeWatched({
+    required String animeId,
+    required String episodeId,
+    required String animeTitle,
+    required String episodeTitle,
+    required String poster,
+    required String provider,
+    required bool watched,
+  }) async {
+    if (!watched) {
+      await removeFromHistory(episodeId, provider: provider);
+      return;
+    }
+    await saveHistory(
+      WatchHistoryItem(
+        animeId: animeId,
+        episodeId: episodeId,
+        animeTitle: animeTitle,
+        episodeTitle: episodeTitle,
+        poster: poster,
+        watchedTimestamp: DateTime.now().millisecondsSinceEpoch,
+        progress: 1,
+        provider: provider,
+      ),
+    );
+  }
+
+  Future<void> markEpisodesWatchedBulk({
+    required String animeId,
+    required String animeTitle,
+    required String poster,
+    required String provider,
+    required List<EpisodeItem> episodes,
+    required bool watched,
+  }) async {
+    if (!_isInitialized) await init();
+    var history = getHistory();
+    final episodeIds = episodes.map((episode) => episode.episodeId).toSet();
+    history.removeWhere(
+      (item) =>
+          item.provider == provider && episodeIds.contains(item.episodeId),
+    );
+    if (watched) {
+      final timestamp = DateTime.now().millisecondsSinceEpoch;
+      history.insertAll(
+        0,
+        episodes.reversed.map(
+          (episode) => WatchHistoryItem(
+            animeId: animeId,
+            episodeId: episode.episodeId,
+            animeTitle: animeTitle,
+            episodeTitle: episode.title,
+            poster: poster,
+            watchedTimestamp: timestamp,
+            progress: 1,
+            provider: provider,
+          ),
+        ),
+      );
+    }
+    if (history.length > 50) history = history.sublist(0, 50);
+    await _prefs.setStringList(
+      _keyHistory,
+      history.map((item) => json.encode(item.toJson())).toList(),
+    );
     notifyListeners();
   }
 
@@ -520,6 +1125,17 @@ class StorageService extends ChangeNotifier {
     for (final item in getWatchLater()) {
       add(item);
     }
+    for (final item in getLikedItems()) {
+      add(item);
+    }
+    for (final item in getPlaybackQueue()) {
+      add(item);
+    }
+    for (final folder in getCollectionFolders().values) {
+      for (final item in folder) {
+        add(item);
+      }
+    }
     for (final item in getHistory()) {
       add(
         AnimeItem(
@@ -594,7 +1210,30 @@ class StorageService extends ChangeNotifier {
         'searchHistory': getSearchHistory(),
         'rateLimitNoticeAcknowledged': hasAcknowledgedRateLimitNotice(),
         'autoplayNext': getAutoplayNext(),
+        'playbackQueue': getPlaybackQueue()
+            .map((item) => item.toJson())
+            .toList(),
         'preferredServers': _preferredServers(),
+        'collectionFolders': getCollectionFolders().map(
+          (name, items) =>
+              MapEntry(name, items.map((item) => item.toJson()).toList()),
+        ),
+        'playbackMarkers': json.decode(
+          _prefs.getString(_keyPlaybackMarkers) ?? '{}',
+        ),
+        'wifiOnlyDownloads': getWifiOnlyDownloads(),
+        'downloadRetries': getDownloadRetries(),
+        'preferredQuality': getPreferredQuality(),
+        'textScale': getTextScale(),
+        'privacyShield': getPrivacyShieldEnabled(),
+        'nextEpisodeCountdown': getNextEpisodeCountdown(),
+        'pictureInPicture': getPictureInPictureEnabled(),
+        'dataSaver': getDataSaverEnabled(),
+        'downloadConcurrency': getDownloadConcurrency(),
+        'minimumFreeSpaceMb': getMinimumFreeSpaceMb(),
+        'autoDeleteWatchedDownloads': getAutoDeleteWatchedDownloads(),
+        'sessionRestoreEnabled': getSessionRestoreEnabled(),
+        'mediaNotification': getMediaNotificationEnabled(),
       },
     };
     return const JsonEncoder.withIndent('  ').convert(payload);
@@ -640,6 +1279,14 @@ class StorageService extends ChangeNotifier {
     final watchLater = objectList(
       data['watchLater'],
     ).map(AnimeItem.fromJson).where((item) => item.animeId.isNotEmpty).toList();
+    final playbackQueue = objectList(data['playbackQueue'])
+        .map(AnimeItem.fromJson)
+        .where(
+          (item) =>
+              item.directEpisodeId != null && item.directEpisodeId!.isNotEmpty,
+        )
+        .take(100)
+        .toList();
     final liked = data['likedIds'] is List
         ? (data['likedIds'] as List).map((item) => item.toString()).toList()
         : <String>[];
@@ -664,6 +1311,21 @@ class StorageService extends ChangeNotifier {
             (providerConfig?.ageRestricted != true || adultContentAcknowledged)
         ? provider
         : AnimeProviders.fallbackId;
+    const allowedQualities = {'auto', '360p', '480p', '720p', '1080p'};
+    final restoredQuality = data['preferredQuality']?.toString() ?? 'auto';
+    final collectionFolders = <String, List<Map<String, dynamic>>>{};
+    if (data['collectionFolders'] is Map) {
+      for (final entry in (data['collectionFolders'] as Map).entries.take(30)) {
+        final name = entry.key.toString().trim();
+        if (name.isEmpty || entry.value is! List) continue;
+        collectionFolders[name] = (entry.value as List)
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .where((item) => AnimeItem.fromJson(item).animeId.isNotEmpty)
+            .take(200)
+            .toList();
+      }
+    }
 
     await Future.wait([
       _prefs.setStringList(
@@ -691,6 +1353,10 @@ class StorageService extends ChangeNotifier {
         data['rateLimitNoticeAcknowledged'] == true,
       ),
       _prefs.setBool(_keyAutoplayNext, data['autoplayNext'] == true),
+      _prefs.setStringList(
+        _keyPlaybackQueue,
+        playbackQueue.map((item) => json.encode(item.toJson())).toList(),
+      ),
       _prefs.setString(
         _keyPreferredServers,
         json.encode(
@@ -699,6 +1365,53 @@ class StorageService extends ChangeNotifier {
               : <String, dynamic>{},
         ),
       ),
+      _prefs.setString(_keyCollectionFolders, json.encode(collectionFolders)),
+      _prefs.setString(
+        _keyPlaybackMarkers,
+        json.encode(
+          data['playbackMarkers'] is Map
+              ? Map<String, dynamic>.from(data['playbackMarkers'] as Map)
+              : <String, dynamic>{},
+        ),
+      ),
+      _prefs.setBool(_keyWifiOnlyDownloads, data['wifiOnlyDownloads'] == true),
+      _prefs.setInt(
+        _keyDownloadRetries,
+        ((data['downloadRetries'] as num?)?.toInt() ?? 2).clamp(0, 5),
+      ),
+      _prefs.setString(
+        _keyPreferredQuality,
+        allowedQualities.contains(restoredQuality) ? restoredQuality : 'auto',
+      ),
+      _prefs.setDouble(
+        _keyTextScale,
+        ((data['textScale'] as num?)?.toDouble() ?? 1.0).clamp(0.9, 1.3),
+      ),
+      _prefs.setBool(_keyPrivacyShield, data['privacyShield'] == true),
+      _prefs.setInt(
+        _keyNextEpisodeCountdown,
+        ((data['nextEpisodeCountdown'] as num?)?.toInt() ?? 5).clamp(0, 15),
+      ),
+      _prefs.setBool(_keyPictureInPicture, data['pictureInPicture'] == true),
+      _prefs.setBool(_keyDataSaver, data['dataSaver'] == true),
+      _prefs.setInt(
+        _keyDownloadConcurrency,
+        ((data['downloadConcurrency'] as num?)?.toInt() ?? 2).clamp(1, 3),
+      ),
+      _prefs.setInt(
+        _keyMinimumFreeSpaceMb,
+        ((data['minimumFreeSpaceMb'] as num?)?.toInt() ?? 512).clamp(128, 4096),
+      ),
+      _prefs.setBool(
+        _keyAutoDeleteWatchedDownloads,
+        data['autoDeleteWatchedDownloads'] == true,
+      ),
+      _prefs.setBool(
+        _keySessionRestoreEnabled,
+        data['sessionRestoreEnabled'] != false,
+      ),
+      _prefs.setBool(_keyMediaNotification, data['mediaNotification'] == true),
+      _prefs.setInt(_keySchemaVersion, currentSchemaVersion),
     ]);
     notifyListeners();
 

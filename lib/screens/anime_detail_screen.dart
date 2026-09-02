@@ -31,10 +31,161 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   AnimeDetail? _detail;
   String? _fallbackEpisodeId;
   String _episodeSearchQuery = '';
+  String _episodeFilter = 'all';
+  bool _episodeDescending = false;
+
+  WatchHistoryItem? _historyFor(String episodeId) {
+    for (final item in _storage.getHistory()) {
+      if (item.provider == widget.item.provider &&
+          item.episodeId == episodeId) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  String _formatWatchPosition(int seconds) {
+    final value = Duration(seconds: seconds);
+    final minutes = value.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final remainder = value.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return value.inHours > 0
+        ? '${value.inHours}:$minutes:$remainder'
+        : '$minutes:$remainder';
+  }
+
+  String _episodeSubtitle(EpisodeItem episode, WatchHistoryItem? history) {
+    final availability = episode.date ?? 'Tersedia';
+    if (history == null) return availability;
+    if (history.isCompleted) return '$availability • Selesai ditonton';
+    if (history.watchedDurationSeconds > 0) {
+      final percent = (history.progress * 100).round();
+      return '$availability • Lanjut ${_formatWatchPosition(history.watchedDurationSeconds)} • $percent%';
+    }
+    return '$availability • Sudah dibuka';
+  }
+
+  List<EpisodeItem> get _filteredEpisodes {
+    final detail = _detail;
+    if (detail == null) return const [];
+    final episodes = detail.episodeList.where((episode) {
+      final history = _historyFor(episode.episodeId);
+      final matchesSearch =
+          _episodeSearchQuery.isEmpty ||
+          episode.title.toLowerCase().contains(_episodeSearchQuery) ||
+          (episode.eps != null &&
+              episode.eps.toString() == _episodeSearchQuery);
+      final matchesFilter = switch (_episodeFilter) {
+        'completed' => history?.isCompleted == true,
+        'watching' => history != null && !history.isCompleted,
+        'unwatched' => history == null,
+        _ => true,
+      };
+      return matchesSearch && matchesFilter;
+    }).toList();
+    episodes.sort((a, b) {
+      final first = a.eps ?? detail.episodeList.indexOf(a);
+      final second = b.eps ?? detail.episodeList.indexOf(b);
+      return _episodeDescending
+          ? second.compareTo(first)
+          : first.compareTo(second);
+    });
+    return episodes;
+  }
+
+  Future<void> _setEpisodeWatched(EpisodeItem episode, bool watched) async {
+    final detail = _detail;
+    if (detail == null) return;
+    await _storage.markEpisodeWatched(
+      animeId: widget.item.animeId,
+      episodeId: episode.episodeId,
+      animeTitle: detail.title,
+      episodeTitle: episode.title,
+      poster: detail.poster,
+      provider: widget.item.provider,
+      watched: watched,
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _setEpisodesWatched(
+    List<EpisodeItem> episodes,
+    bool watched,
+  ) async {
+    final detail = _detail;
+    if (detail == null || episodes.isEmpty) return;
+    await _storage.markEpisodesWatchedBulk(
+      animeId: widget.item.animeId,
+      animeTitle: detail.title,
+      poster: detail.poster,
+      provider: widget.item.provider,
+      episodes: episodes,
+      watched: watched,
+    );
+    if (!mounted) return;
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          watched
+              ? '${episodes.length} episode ditandai selesai.'
+              : 'Progress ${episodes.length} episode direset.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmBulkWatchAction(bool watched) async {
+    final episodes = _detail?.episodeList ?? const <EpisodeItem>[];
+    if (episodes.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(watched ? 'Tandai semua selesai?' : 'Reset progress seri?'),
+        content: Text(
+          watched
+              ? 'Semua ${episodes.length} episode akan ditandai sudah ditonton.'
+              : 'Riwayat tontonan seluruh episode seri ini akan dihapus.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(watched ? 'Tandai Semua' : 'Reset'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) await _setEpisodesWatched(episodes, watched);
+  }
+
+  Future<void> _toggleEpisodeQueue(EpisodeItem episode) async {
+    final detail = _detail;
+    if (detail == null) return;
+    await _storage.togglePlaybackQueue(
+      AnimeItem(
+        title: detail.title,
+        poster: detail.poster,
+        animeId: widget.item.animeId,
+        directEpisodeId: episode.episodeId,
+        provider: widget.item.provider,
+      ),
+    );
+    if (mounted) setState(() {});
+  }
 
   @override
   void initState() {
     super.initState();
+    _storage.saveLastContentRoute({
+      'type': 'detail',
+      'animeId': widget.item.animeId,
+      'title': widget.item.title,
+      'poster': widget.item.poster,
+      'provider': widget.item.provider,
+    });
     if (widget.autoPlayFirstEpisode && _explicitEpisodeId != null) return;
     _fetchDetail();
   }
@@ -128,6 +279,26 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
         ),
         actions: [
+          PopupMenuButton<String>(
+            tooltip: 'Kelola status episode',
+            onSelected: (action) {
+              if (action == 'all_watched') {
+                _confirmBulkWatchAction(true);
+              } else if (action == 'reset_progress') {
+                _confirmBulkWatchAction(false);
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: 'all_watched',
+                child: Text('Tandai semua selesai'),
+              ),
+              PopupMenuItem(
+                value: 'reset_progress',
+                child: Text('Reset progress seri'),
+              ),
+            ],
+          ),
           IconButton(
             icon: Icon(
               isSubscribed ? Icons.subscriptions : Icons.subscriptions_outlined,
@@ -454,6 +625,28 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                               _detail!.studio!,
                               Colors.orangeAccent,
                             ),
+                          if (_detail?.duration?.isNotEmpty == true)
+                            _buildBadge(
+                              Icons.schedule_rounded,
+                              _detail!.duration!,
+                              AppTheme.brandCyan,
+                            ),
+                          if (_detail?.releaseDate?.isNotEmpty == true)
+                            _buildBadge(
+                              Icons.calendar_month_outlined,
+                              _detail!.releaseDate!,
+                              AppTheme.brandGold,
+                            ),
+                          _buildBadge(
+                            Icons.cloud_done_outlined,
+                            'Detail offline',
+                            Colors.tealAccent,
+                          ),
+                          _buildBadge(
+                            Icons.dns_outlined,
+                            widget.item.provider.toUpperCase(),
+                            AppTheme.brandPurple,
+                          ),
                         ],
                       ),
                       const SizedBox(height: 16),
@@ -528,6 +721,75 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                       ),
                       const SizedBox(height: 10),
 
+                      if (_detail != null &&
+                          _detail!.episodeList.isNotEmpty) ...[
+                        Builder(
+                          builder: (context) {
+                            final completed = _detail!.episodeList
+                                .where(
+                                  (episode) =>
+                                      _historyFor(
+                                        episode.episodeId,
+                                      )?.isCompleted ==
+                                      true,
+                                )
+                                .length;
+                            final total = _detail!.episodeList.length;
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 12),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: AppTheme.ytSurfaceElevated,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: AppTheme.ytBorder),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.insights_rounded,
+                                        size: 18,
+                                        color: AppTheme.brandCyan,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          completed == total
+                                              ? 'Seri selesai ditonton'
+                                              : '$completed dari $total episode selesai',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppTheme.ytTextPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                      Text(
+                                        '${((completed / total) * 100).round()}%',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          color: AppTheme.ytTextSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  LinearProgressIndicator(
+                                    value: completed / total,
+                                    minHeight: 4,
+                                    borderRadius: BorderRadius.circular(2),
+                                    backgroundColor: AppTheme.ytBackground,
+                                    color: AppTheme.ytRed,
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+
                       // Episode search/filter input
                       if (_detail != null && _detail!.episodeList.length > 8)
                         Container(
@@ -566,90 +828,219 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                           ),
                         ),
 
-                      // Episodes List Items
                       if (_detail != null && _detail!.episodeList.isNotEmpty)
-                        ..._detail!.episodeList
-                            .where((ep) {
-                              if (_episodeSearchQuery.isEmpty) return true;
-                              return ep.title.toLowerCase().contains(
-                                    _episodeSearchQuery,
-                                  ) ||
-                                  (ep.eps != null &&
-                                      ep.eps.toString() == _episodeSearchQuery);
-                            })
-                            .map((ep) {
-                              return Container(
-                                margin: const EdgeInsets.only(bottom: 8),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Row(
+                            children: [
+                              for (final filter in const [
+                                ('all', 'Semua'),
+                                ('unwatched', 'Belum'),
+                                ('watching', 'Berjalan'),
+                                ('completed', 'Selesai'),
+                              ]) ...[
+                                ChoiceChip(
+                                  label: Text(filter.$2),
+                                  selected: _episodeFilter == filter.$1,
+                                  onSelected: (_) => setState(
+                                    () => _episodeFilter = filter.$1,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                              ],
+                              FilterChip(
+                                avatar: Icon(
+                                  _episodeDescending
+                                      ? Icons.arrow_downward_rounded
+                                      : Icons.arrow_upward_rounded,
+                                  size: 16,
+                                ),
+                                label: Text(
+                                  _episodeDescending ? 'Terbaru' : 'Terlama',
+                                ),
+                                selected: _episodeDescending,
+                                onSelected: (_) => setState(
+                                  () =>
+                                      _episodeDescending = !_episodeDescending,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                      // Episodes List Items
+                      if (_detail != null &&
+                          _detail!.episodeList.isNotEmpty) ...[
+                        ..._filteredEpisodes.map((ep) {
+                          final history = _historyFor(ep.episodeId);
+                          final isCompleted = history?.isCompleted == true;
+                          final isInProgress =
+                              history != null && !history.isCompleted;
+                          final isQueued = _storage.isInPlaybackQueue(
+                            ep.episodeId,
+                            provider: widget.item.provider,
+                          );
+                          return Container(
+                            margin: const EdgeInsets.only(bottom: 8),
+                            decoration: BoxDecoration(
+                              color: AppTheme.ytSurface,
+                              borderRadius: BorderRadius.circular(15),
+                              border: Border.all(
+                                color: AppTheme.ytBorder,
+                                width: 0.7,
+                              ),
+                            ),
+                            child: ListTile(
+                              leading: Container(
+                                width: 44,
+                                height: 44,
                                 decoration: BoxDecoration(
-                                  color: AppTheme.ytSurface,
-                                  borderRadius: BorderRadius.circular(15),
+                                  color: AppTheme.ytSurfaceElevated,
+                                  borderRadius: BorderRadius.circular(11),
                                   border: Border.all(
                                     color: AppTheme.ytBorder,
                                     width: 0.7,
                                   ),
                                 ),
-                                child: ListTile(
-                                  leading: Container(
-                                    width: 44,
-                                    height: 44,
-                                    decoration: BoxDecoration(
-                                      color: AppTheme.ytSurfaceElevated,
-                                      borderRadius: BorderRadius.circular(11),
-                                      border: Border.all(
-                                        color: AppTheme.ytBorder,
-                                        width: 0.7,
-                                      ),
-                                    ),
-                                    child: Center(
-                                      child: Text(
-                                        ep.eps != null ? '${ep.eps}' : 'Ep',
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          color: AppTheme.ytRed,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  title: Text(
-                                    ep.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                                child: Center(
+                                  child: Text(
+                                    ep.eps != null ? '${ep.eps}' : 'Ep',
                                     style: const TextStyle(
                                       fontWeight: FontWeight.bold,
-                                      fontSize: 13,
-                                      color: AppTheme.ytTextPrimary,
+                                      color: AppTheme.ytRed,
                                     ),
                                   ),
-                                  subtitle: Text(
-                                    ep.date ?? 'Tersedia',
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      color: AppTheme.ytTextSecondary,
-                                    ),
-                                  ),
-                                  trailing: const Icon(
-                                    Icons.play_circle_fill_rounded,
-                                    color: AppTheme.brandCyan,
-                                    size: 28,
-                                  ),
-                                  onTap: () {
-                                    Navigator.push(
-                                      context,
-                                      MaterialPageRoute(
-                                        builder: (context) => WatchScreen(
-                                          episodeSlug: ep.episodeId,
-                                          animeTitle: _detail!.title,
-                                          poster: _detail!.poster,
-                                          animeSlug: widget.item.animeId,
-                                          provider: widget.item.provider,
-                                        ),
-                                      ),
-                                    );
-                                  },
                                 ),
-                              );
-                            })
-                      else
+                              ),
+                              title: Text(
+                                ep.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                  color: AppTheme.ytTextPrimary,
+                                ),
+                              ),
+                              subtitle: Text(
+                                _episodeSubtitle(ep, history),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: AppTheme.ytTextSecondary,
+                                ),
+                              ),
+                              trailing: PopupMenuButton<String>(
+                                tooltip: 'Opsi episode',
+                                icon: Icon(
+                                  isCompleted
+                                      ? Icons.check_circle_rounded
+                                      : isInProgress
+                                      ? Icons.schedule_rounded
+                                      : isQueued
+                                      ? Icons.queue_play_next_rounded
+                                      : Icons.more_vert_rounded,
+                                  color: isCompleted
+                                      ? Colors.greenAccent
+                                      : isInProgress
+                                      ? Colors.orangeAccent
+                                      : AppTheme.brandCyan,
+                                ),
+                                onSelected: (action) {
+                                  if (action == 'watched') {
+                                    _setEpisodeWatched(ep, !isCompleted);
+                                  } else if (action == 'queue') {
+                                    _toggleEpisodeQueue(ep);
+                                  } else if (action == 'watched_until') {
+                                    final episodeIndex = _detail!.episodeList
+                                        .indexOf(ep);
+                                    _setEpisodesWatched(
+                                      _detail!.episodeList.sublist(
+                                        0,
+                                        episodeIndex + 1,
+                                      ),
+                                      true,
+                                    );
+                                  }
+                                },
+                                itemBuilder: (_) => [
+                                  PopupMenuItem(
+                                    value: 'watched',
+                                    child: Text(
+                                      isCompleted
+                                          ? 'Tandai belum ditonton'
+                                          : 'Tandai selesai',
+                                    ),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'watched_until',
+                                    child: const Text(
+                                      'Tandai sampai episode ini',
+                                    ),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'queue',
+                                    child: Text(
+                                      isQueued
+                                          ? 'Hapus dari antrean'
+                                          : 'Tambahkan ke antrean',
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              onTap: () async {
+                                await Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (context) => WatchScreen(
+                                      episodeSlug: ep.episodeId,
+                                      animeTitle: _detail!.title,
+                                      poster: _detail!.poster,
+                                      animeSlug: widget.item.animeId,
+                                      provider: widget.item.provider,
+                                    ),
+                                  ),
+                                );
+                                if (mounted) setState(() {});
+                              },
+                            ),
+                          );
+                        }),
+                        if (_filteredEpisodes.isEmpty)
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: 28,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.ytSurface,
+                              borderRadius: BorderRadius.circular(15),
+                              border: Border.all(
+                                color: AppTheme.ytBorder,
+                                width: 0.7,
+                              ),
+                            ),
+                            child: const Column(
+                              children: [
+                                Icon(
+                                  Icons.filter_alt_off_rounded,
+                                  color: AppTheme.ytTextSecondary,
+                                ),
+                                SizedBox(height: 8),
+                                Text(
+                                  'Tidak ada episode yang cocok dengan filter.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: AppTheme.ytTextSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ] else
                         const Padding(
                           padding: EdgeInsets.all(16),
                           child: Center(

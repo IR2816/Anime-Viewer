@@ -11,6 +11,10 @@ import 'home_screen.dart';
 import 'explore_screen.dart';
 import 'subscriptions_screen.dart';
 import 'library_screen.dart';
+import 'anime_detail_screen.dart';
+import 'watch_screen.dart';
+import '../models/anime_model.dart';
+import '../models/anime_provider.dart';
 
 class MainNavigationScreen extends StatefulWidget {
   const MainNavigationScreen({super.key});
@@ -25,14 +29,19 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   final _storage = StorageService();
   final _apiService = AnimeApiService();
   bool _requestGateDialogVisible = false;
+  bool _sessionRestoreOffered = false;
 
   @override
   void initState() {
     super.initState();
+    _currentTabIndex = _storage.getMainTabIndex();
     _currentProvider = _storage.getSelectedProvider();
     _storage.addListener(_onStorageChange);
     _apiService.addListener(_onApiStateChange);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _showRateLimitNotice());
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _showRateLimitNotice();
+      await _offerSessionRestore();
+    });
   }
 
   @override
@@ -79,6 +88,92 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   void _onProviderChanged(String newProvider) {
     setState(() => _currentProvider = newProvider);
+  }
+
+  void _selectTab(int index) {
+    if (index == _currentTabIndex) return;
+    setState(() => _currentTabIndex = index);
+    _storage.setMainTabIndex(index);
+  }
+
+  Future<void> _offerSessionRestore() async {
+    if (!mounted || _sessionRestoreOffered) return;
+    _sessionRestoreOffered = true;
+    final route = _storage.getLastContentRoute();
+    if (route == null) return;
+    final type = route['type']?.toString();
+    final provider = route['provider']?.toString() ?? _currentProvider;
+    final title = route['title']?.toString() ?? 'Sesi terakhir';
+    final animeId = route['animeId']?.toString();
+    final episodeId = route['episodeId']?.toString();
+    final canRestore =
+        AnimeProviders.isSelectable(provider) &&
+        ((type == 'detail' && animeId?.isNotEmpty == true) ||
+            (type == 'watch' && episodeId?.isNotEmpty == true));
+    if (!canRestore) {
+      await _storage.clearLastContentRoute();
+      return;
+    }
+
+    final action = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Lanjutkan sesi terakhir?'),
+        content: Text(
+          type == 'watch'
+              ? 'Kembali menonton "$title" dari progress lokal terakhir.'
+              : 'Buka kembali detail "$title".',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, 'clear'),
+            child: const Text('Hapus'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, 'later'),
+            child: const Text('Nanti'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, 'restore'),
+            child: const Text('Lanjutkan'),
+          ),
+        ],
+      ),
+    );
+    if (action == 'clear') {
+      await _storage.clearLastContentRoute();
+      return;
+    }
+    if (action != 'restore' || !mounted) return;
+    final poster = route['poster']?.toString() ?? '';
+    if (type == 'watch') {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => WatchScreen(
+            episodeSlug: episodeId!,
+            animeTitle: title,
+            poster: poster,
+            animeSlug: animeId,
+            provider: provider,
+          ),
+        ),
+      );
+    } else {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => AnimeDetailScreen(
+            item: AnimeItem(
+              title: title,
+              poster: poster,
+              animeId: animeId!,
+              provider: provider,
+            ),
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _showRateLimitNotice() async {
@@ -174,12 +269,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppTheme.ytBackground,
-      appBar: _currentTabIndex != 3
-          ? YtHeader(
-              currentProvider: _currentProvider,
-              onProviderChanged: _onProviderChanged,
-            )
-          : null,
+      appBar: YtHeader(
+        currentProvider: _currentProvider,
+        onProviderChanged: _onProviderChanged,
+      ),
       body: IndexedStack(
         index: _currentTabIndex,
         children: [
@@ -188,9 +281,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             provider: _currentProvider,
             isActive: _currentTabIndex == 1,
           ),
-          SubscriptionsScreen(
-            onExploreTap: () => setState(() => _currentTabIndex = 1),
-          ),
+          SubscriptionsScreen(onExploreTap: () => _selectTab(1)),
           LibraryScreen(
             currentProvider: _currentProvider,
             onProviderChanged: _onProviderChanged,
@@ -199,9 +290,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       ),
       bottomNavigationBar: YtBottomNav(
         currentIndex: _currentTabIndex,
-        onTabSelected: (index) {
-          setState(() => _currentTabIndex = index);
-        },
+        onTabSelected: _selectTab,
       ),
     );
   }

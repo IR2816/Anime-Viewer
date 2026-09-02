@@ -7,6 +7,23 @@ enum AnimeProviderGroup {
   unavailable,
 }
 
+class AnimeBrowseCategory {
+  final String id;
+  final String label;
+  final String pathTemplate;
+
+  const AnimeBrowseCategory({
+    required this.id,
+    required this.label,
+    required this.pathTemplate,
+  });
+
+  bool get supportsPagination => pathTemplate.contains('{page}');
+
+  String path({int page = 1}) =>
+      pathTemplate.replaceAll('{page}', page.toString());
+}
+
 class AnimeProviderConfig {
   final String id;
   final String name;
@@ -305,4 +322,259 @@ abstract final class AnimeProviders {
 
   static bool isSelectable(String id) =>
       all.any((provider) => provider.id == id && provider.selectable);
+
+  static List<AnimeBrowseCategory> browseCategoriesFor(String provider) {
+    return switch (provider) {
+      'otakudesu' => const [
+        AnimeBrowseCategory(
+          id: 'ongoing',
+          label: 'Sedang Tayang',
+          pathTemplate: '/anime/ongoing-anime?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'completed',
+          label: 'Sudah Tamat',
+          pathTemplate: '/anime/complete-anime?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'all',
+          label: 'Semua Anime',
+          pathTemplate: '/anime/unlimited',
+        ),
+      ],
+      'samehadaku' => const [
+        AnimeBrowseCategory(
+          id: 'recent',
+          label: 'Terbaru',
+          pathTemplate: '/anime/samehadaku/recent?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'ongoing',
+          label: 'Sedang Tayang',
+          pathTemplate: '/anime/samehadaku/ongoing?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'completed',
+          label: 'Sudah Tamat',
+          pathTemplate: '/anime/samehadaku/completed?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'popular',
+          label: 'Populer',
+          pathTemplate: '/anime/samehadaku/popular?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'movie',
+          label: 'Movie',
+          pathTemplate: '/anime/samehadaku/movies?page={page}',
+        ),
+      ],
+      'donghua' => const [
+        AnimeBrowseCategory(
+          id: 'latest',
+          label: 'Terbaru',
+          pathTemplate: '/anime/donghua/latest/{page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'ongoing',
+          label: 'Sedang Tayang',
+          pathTemplate: '/anime/donghua/ongoing/{page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'completed',
+          label: 'Sudah Tamat',
+          pathTemplate: '/anime/donghua/completed/{page}',
+        ),
+      ],
+      'animasu' => const [
+        AnimeBrowseCategory(
+          id: 'latest',
+          label: 'Terbaru',
+          pathTemplate: '/anime/animasu/latest?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'popular',
+          label: 'Populer',
+          pathTemplate: '/anime/animasu/popular?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'ongoing',
+          label: 'Sedang Tayang',
+          pathTemplate: '/anime/animasu/ongoing?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'completed',
+          label: 'Sudah Tamat',
+          pathTemplate: '/anime/animasu/completed?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'movie',
+          label: 'Movie',
+          pathTemplate: '/anime/animasu/movies?page={page}',
+        ),
+      ],
+      'anoboy' => const [
+        AnimeBrowseCategory(
+          id: 'az',
+          label: 'Daftar A–Z',
+          pathTemplate: '/anime/anoboy/az-list?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'catalog',
+          label: 'Semua Anime',
+          pathTemplate: '/anime/anoboy/list?page={page}',
+        ),
+      ],
+      'oploverz' => const [
+        AnimeBrowseCategory(
+          id: 'ongoing',
+          label: 'Sedang Tayang',
+          pathTemplate: '/anime/oploverz/ongoing?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'completed',
+          label: 'Sudah Tamat',
+          pathTemplate: '/anime/oploverz/completed?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'catalog',
+          label: 'Semua Anime',
+          pathTemplate: '/anime/oploverz/list?page={page}',
+        ),
+      ],
+      'stream' => const [
+        AnimeBrowseCategory(
+          id: 'latest',
+          label: 'Terbaru',
+          pathTemplate: '/anime/stream/latest/{page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'popular',
+          label: 'Populer',
+          pathTemplate: '/anime/stream/popular',
+        ),
+        AnimeBrowseCategory(
+          id: 'movie',
+          label: 'Movie',
+          pathTemplate: '/anime/stream/movie/{page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'catalog',
+          label: 'Daftar A–Z',
+          pathTemplate: '/anime/stream/list',
+        ),
+      ],
+      'animekuindo' => const [
+        AnimeBrowseCategory(
+          id: 'latest',
+          label: 'Terbaru',
+          pathTemplate: '/anime/animekuindo/latest?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'popular',
+          label: 'Top Rating',
+          pathTemplate: '/anime/animekuindo/popular?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'movie',
+          label: 'Movie',
+          pathTemplate: '/anime/animekuindo/movie?page={page}',
+        ),
+      ],
+      'donghub' => const [
+        AnimeBrowseCategory(
+          id: 'latest',
+          label: 'Terbaru',
+          pathTemplate: '/anime/donghub/latest?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'popular',
+          label: 'Populer',
+          pathTemplate: '/anime/donghub/popular?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'movie',
+          label: 'Movie',
+          pathTemplate: '/anime/donghub/movie?page={page}',
+        ),
+      ],
+      'animekompi' => const [
+        AnimeBrowseCategory(
+          id: 'latest',
+          label: 'Terbaru',
+          pathTemplate: '/anime/animekompi/terbaru?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'donghua',
+          label: 'Donghua',
+          pathTemplate: '/anime/animekompi/donghua?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'live-action',
+          label: 'Live Action',
+          pathTemplate: '/anime/animekompi/live-action?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'tokusatsu',
+          label: 'Tokusatsu',
+          pathTemplate: '/anime/animekompi/tokusatsu?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'movie',
+          label: 'Movie',
+          pathTemplate: '/anime/animekompi/movie?page={page}',
+        ),
+      ],
+      'winbu' => const [
+        AnimeBrowseCategory(
+          id: 'anime-donghua',
+          label: 'Anime & Donghua',
+          pathTemplate: '/anime/winbu/animedonghua?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'ongoing',
+          label: 'Sedang Tayang',
+          pathTemplate: '/anime/winbu/ongoing?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'completed',
+          label: 'Sudah Tamat',
+          pathTemplate: '/anime/winbu/completed?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'popular',
+          label: 'Populer',
+          pathTemplate: '/anime/winbu/populer?page={page}',
+        ),
+      ],
+      'nekopoi' => const [
+        AnimeBrowseCategory(
+          id: 'series',
+          label: 'Semua Seri',
+          pathTemplate: '/anime/nekopoi/hentai-list',
+        ),
+        AnimeBrowseCategory(
+          id: 'latest_hentai',
+          label: 'Hentai Terbaru',
+          pathTemplate: '/anime/nekopoi/latest-hentai?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: 'latest_jav',
+          label: 'JAV / 3D Terbaru',
+          pathTemplate: '/anime/nekopoi/latest-jav?page={page}',
+        ),
+        AnimeBrowseCategory(
+          id: '3d_hentai',
+          label: '3D Hentai',
+          pathTemplate: '/anime/nekopoi/category/3d-hentai',
+        ),
+        AnimeBrowseCategory(
+          id: 'jav_cosplay',
+          label: 'JAV Cosplay',
+          pathTemplate: '/anime/nekopoi/category/jav-cosplay',
+        ),
+      ],
+      _ => const [],
+    };
+  }
 }

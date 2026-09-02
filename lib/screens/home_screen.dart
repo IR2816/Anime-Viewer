@@ -19,7 +19,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final _apiService = AnimeApiService();
   final _storage = StorageService();
   final _scrollController = ScrollController();
@@ -40,6 +40,9 @@ class _HomeScreenState extends State<HomeScreen> {
   String? _loadMoreError;
   int _loadGeneration = 0;
   int _categoryGeneration = 0;
+  double _restoredScrollOffset = 0;
+  int _restoredVisibleItemCount = _pageRevealSize;
+  bool _scrollRestored = false;
 
   List<String> get _categories {
     if (widget.provider == 'samehadaku') {
@@ -70,6 +73,8 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _restoreLocalPageState(widget.provider);
     _storage.addListener(_onLocalDataChanged);
     _scrollController.addListener(_onScroll);
     _fetchHomeData();
@@ -77,6 +82,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _saveLocalPageState(widget.provider);
+    WidgetsBinding.instance.removeObserver(this);
     _loadGeneration++;
     _categoryGeneration++;
     _storage.removeListener(_onLocalDataChanged);
@@ -84,6 +91,58 @@ class _HomeScreenState extends State<HomeScreen> {
       ..removeListener(_onScroll)
       ..dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      _saveLocalPageState(widget.provider);
+    }
+  }
+
+  void _restoreLocalPageState(String provider) {
+    final state = _storage.getHomePageState(provider);
+    final category = state['category']?.toString();
+    _selectedCategory = category != null && _categories.contains(category)
+        ? category
+        : 'Semua';
+    _restoredScrollOffset = switch (state['scrollOffset']) {
+      num value => value.toDouble().clamp(0, 1000000),
+      _ => 0,
+    };
+    _restoredVisibleItemCount = switch (state['visibleItemCount']) {
+      num value => value.toInt().clamp(_pageRevealSize, 200),
+      _ => _pageRevealSize,
+    };
+    _scrollRestored = false;
+  }
+
+  void _saveLocalPageState(String provider) {
+    final offset = _scrollController.hasClients
+        ? _scrollController.offset
+        : _restoredScrollOffset;
+    _storage.saveHomePageState(
+      provider,
+      category: _selectedCategory,
+      scrollOffset: offset,
+      visibleItemCount: _visibleItemCount,
+    );
+  }
+
+  void _restoreScrollAfterLayout() {
+    if (_scrollRestored || _restoredScrollOffset <= 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients || _scrollRestored) return;
+      _scrollRestored = true;
+      _scrollController.jumpTo(
+        _restoredScrollOffset.clamp(
+          0,
+          _scrollController.position.maxScrollExtent,
+        ),
+      );
+    });
   }
 
   void _onLocalDataChanged() {
@@ -106,9 +165,10 @@ class _HomeScreenState extends State<HomeScreen> {
   void didUpdateWidget(covariant HomeScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.provider != widget.provider) {
+      _saveLocalPageState(oldWidget.provider);
       _loadGeneration++;
       _categoryGeneration++;
-      _selectedCategory = 'Semua';
+      _restoreLocalPageState(widget.provider);
       _resetPagination();
       _fetchHomeData();
     }
@@ -138,9 +198,15 @@ class _HomeScreenState extends State<HomeScreen> {
         _completedList = result['secondary'] ?? [];
         _shortsList = result['featured'] ?? [];
         _applyFilter(_selectedCategory);
-        _visibleItemCount = _pageRevealSize;
+        _visibleItemCount = _restoredVisibleItemCount.clamp(
+          _pageRevealSize,
+          _filteredList.length < _pageRevealSize
+              ? _pageRevealSize
+              : _filteredList.length,
+        );
         _isLoading = false;
       });
+      _restoreScrollAfterLayout();
     } catch (e) {
       if (mounted &&
           generation == _loadGeneration &&
@@ -161,6 +227,12 @@ class _HomeScreenState extends State<HomeScreen> {
       _visibleItemCount = _pageRevealSize;
       _loadMoreError = null;
     });
+    _storage.saveHomePageState(
+      widget.provider,
+      category: cat,
+      scrollOffset: 0,
+      visibleItemCount: _pageRevealSize,
+    );
 
     if (cat == 'Semua' ||
         cat == 'Ongoing' ||

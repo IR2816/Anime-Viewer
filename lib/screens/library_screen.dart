@@ -6,11 +6,14 @@ import '../models/anime_provider.dart';
 import '../theme/app_theme.dart';
 import '../services/storage_service.dart';
 import '../services/anime_api_service.dart';
+import '../services/picture_in_picture_service.dart';
+import '../services/backup_file_service.dart';
 import 'watch_screen.dart';
 import 'anime_detail_screen.dart';
 import 'downloads_screen.dart';
 import '../utils/image_helper.dart';
 import '../widgets/provider_picker_sheet.dart';
+import '../widgets/anime_glass_surface.dart';
 
 class LibraryScreen extends StatefulWidget {
   final String currentProvider;
@@ -51,9 +54,25 @@ class _LibraryScreenState extends State<LibraryScreen> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _removeHistoryItem(WatchHistoryItem item) async {
+    await _storage.removeFromHistory(item.episodeId, provider: item.provider);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('${item.episodeTitle} dihapus dari riwayat.'),
+          action: SnackBarAction(
+            label: 'Urungkan',
+            onPressed: () => _storage.saveHistory(item),
+          ),
+        ),
+      );
+  }
+
   String _watchStatus(WatchHistoryItem item) {
     if (item.isCompleted) return 'Selesai ditonton';
-    if (item.watchedDurationSeconds == 0) return 'Belum mulai';
+    if (item.watchedDurationSeconds == 0) return 'Sudah dibuka';
     return 'Menonton ${(item.progress * 100).round()}%';
   }
 
@@ -130,6 +149,31 @@ class _LibraryScreenState extends State<LibraryScreen> {
       return;
     }
 
+    await _restoreBackup(rawBackup);
+  }
+
+  Future<void> _exportBackupFile() async {
+    final backup = await _storage.exportBackup();
+    final saved = await BackupFileService.exportBackup(backup);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          saved
+              ? 'File backup berhasil disimpan.'
+              : 'Penyimpanan file dibatalkan atau belum didukung.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _restoreBackupFromFile() async {
+    final rawBackup = await BackupFileService.importBackup();
+    if (!mounted || rawBackup == null || rawBackup.trim().isEmpty) return;
+    await _restoreBackup(rawBackup.trim());
+  }
+
+  Future<void> _restoreBackup(String rawBackup) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -160,6 +204,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
     try {
       final result = await _storage.importBackup(rawBackup);
       widget.onProviderChanged(_storage.getSelectedProvider());
+      await PictureInPictureService().setPrivacyShield(
+        _storage.getPrivacyShieldEnabled(),
+      );
+      await PictureInPictureService().configure(
+        _storage.getPictureInPictureEnabled(),
+      );
+      await _apiService.configureDownloadPolicy();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -207,6 +258,44 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   style: TextStyle(color: AppTheme.ytTextSecondary),
                 ),
               ),
+              if (BackupFileService.isSupported) ...[
+                ListTile(
+                  leading: const Icon(
+                    Icons.file_upload_outlined,
+                    color: AppTheme.brandCyan,
+                  ),
+                  title: const Text(
+                    'Simpan sebagai file backup',
+                    style: TextStyle(color: AppTheme.ytTextPrimary),
+                  ),
+                  subtitle: const Text(
+                    'Pilih folder tujuan melalui document picker Android.',
+                    style: TextStyle(color: AppTheme.ytTextSecondary),
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _exportBackupFile();
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(
+                    Icons.file_download_outlined,
+                    color: AppTheme.brandCyan,
+                  ),
+                  title: const Text(
+                    'Pulihkan dari file backup',
+                    style: TextStyle(color: AppTheme.ytTextPrimary),
+                  ),
+                  subtitle: const Text(
+                    'Pilih file .animetube-backup yang pernah disimpan.',
+                    style: TextStyle(color: AppTheme.ytTextSecondary),
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _restoreBackupFromFile();
+                  },
+                ),
+              ],
               ListTile(
                 leading: const Icon(
                   Icons.copy_all_outlined,
@@ -465,6 +554,149 @@ class _LibraryScreenState extends State<LibraryScreen> {
     );
   }
 
+  void _showPlaybackQueueSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.ytSurfaceElevated,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          final queue = _storage.getPlaybackQueue();
+          return SafeArea(
+            child: SizedBox(
+              height: MediaQuery.sizeOf(context).height * 0.78,
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: const Icon(
+                      Icons.queue_play_next_rounded,
+                      color: AppTheme.brandCyan,
+                    ),
+                    title: Text(
+                      'Putar Berikutnya (${queue.length})',
+                      style: const TextStyle(
+                        color: AppTheme.ytTextPrimary,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    subtitle: const Text(
+                      'Tahan ikon di kanan untuk mengubah urutan.',
+                      style: TextStyle(color: AppTheme.ytTextSecondary),
+                    ),
+                    trailing: IconButton(
+                      onPressed: () => Navigator.pop(sheetContext),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  Expanded(
+                    child: queue.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'Belum ada episode dalam antrean.',
+                              style: TextStyle(color: AppTheme.ytTextSecondary),
+                            ),
+                          )
+                        : ReorderableListView.builder(
+                            itemCount: queue.length,
+                            onReorder: (oldIndex, newIndex) async {
+                              await _storage.movePlaybackQueueItem(
+                                oldIndex,
+                                newIndex,
+                              );
+                              setSheetState(() {});
+                            },
+                            itemBuilder: (_, index) {
+                              final item = queue[index];
+                              return ListTile(
+                                key: ValueKey(
+                                  '${item.provider}::${item.directEpisodeId}',
+                                ),
+                                leading: CircleAvatar(
+                                  backgroundColor: AppTheme.ytSurface,
+                                  child: Text(
+                                    '${index + 1}',
+                                    style: const TextStyle(
+                                      color: AppTheme.ytTextPrimary,
+                                    ),
+                                  ),
+                                ),
+                                title: Text(
+                                  item.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                subtitle: Text(
+                                  '${item.provider.toUpperCase()} • ${item.directEpisodeId}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                onTap: () {
+                                  Navigator.pop(sheetContext);
+                                  Navigator.push(
+                                    this.context,
+                                    MaterialPageRoute(
+                                      builder: (_) => WatchScreen(
+                                        episodeSlug: item.directEpisodeId!,
+                                        animeTitle: item.title,
+                                        poster: item.poster,
+                                        animeSlug: item.animeId,
+                                        provider: item.provider,
+                                      ),
+                                    ),
+                                  );
+                                },
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      tooltip: 'Hapus dari antrean',
+                                      onPressed: () async {
+                                        await _storage.removeFromPlaybackQueue(
+                                          item.directEpisodeId!,
+                                          provider: item.provider,
+                                        );
+                                        setSheetState(() {});
+                                      },
+                                      icon: const Icon(Icons.close, size: 20),
+                                    ),
+                                    ReorderableDragStartListener(
+                                      index: index,
+                                      child: const Padding(
+                                        padding: EdgeInsets.all(12),
+                                        child: Icon(Icons.drag_handle),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                  if (queue.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () async {
+                            await _storage.clearPlaybackQueue();
+                            setSheetState(() {});
+                          },
+                          icon: const Icon(Icons.delete_sweep_outlined),
+                          label: const Text('Kosongkan Antrean'),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final allHistory = _storage.getHistory();
@@ -485,64 +717,100 @@ class _LibraryScreenState extends State<LibraryScreen> {
       );
     }
     final watchLater = _storage.getWatchLater();
+    final playbackQueue = _storage.getPlaybackQueue();
     final likedCount = _storage.getLikedIds().length;
     final serverCooldown = _apiService.serverCooldownSeconds;
 
     return ListView(
       padding: const EdgeInsets.symmetric(vertical: 12),
       children: [
-        // User Profile Header (YouTube You Style)
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          child: Row(
+        AnimeGlassSurface(
+          margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          padding: const EdgeInsets.all(16),
+          blurSigma: 10,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              CircleAvatar(
-                radius: 32,
-                backgroundColor: AppTheme.ytRed,
-                child: const Icon(Icons.person, size: 36, color: Colors.white),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Anime Enthusiast',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.ytTextPrimary,
+              Row(
+                children: [
+                  Container(
+                    width: 58,
+                    height: 58,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: AppTheme.ytRed.withValues(alpha: 0.16),
+                      border: Border.all(
+                        color: AppTheme.ytRed.withValues(alpha: 0.75),
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    const Text(
-                      '@animetube_user • Premium Viewer',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: AppTheme.ytTextSecondary,
-                      ),
+                    child: const Icon(
+                      Icons.auto_awesome_rounded,
+                      size: 29,
+                      color: AppTheme.ytRed,
                     ),
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppTheme.ytChipBackground,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        'Provider: ${widget.currentProvider.toUpperCase()}',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppTheme.ytRed,
-                          fontWeight: FontWeight.bold,
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Profil Lokal',
+                          style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w800,
+                            color: AppTheme.ytTextPrimary,
+                          ),
                         ),
-                      ),
+                        const SizedBox(height: 3),
+                        const Text(
+                          'Koleksi dan progres tersimpan di perangkat',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppTheme.ytTextSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 7),
+                        Text(
+                          AnimeProviders.byId(widget.currentProvider).name,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: AppTheme.brandCyan,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _ProfileStat(
+                    icon: Icons.play_circle_outline_rounded,
+                    value: '${allHistory.length}',
+                    label: 'Riwayat',
+                  ),
+                  _ProfileStat(
+                    icon: Icons.check_circle_outline_rounded,
+                    value:
+                        '${allHistory.where((item) => item.isCompleted).length}',
+                    label: 'Selesai',
+                  ),
+                  _ProfileStat(
+                    icon: Icons.bookmark_border_rounded,
+                    value: '${watchLater.length}',
+                    label: 'Nanti',
+                  ),
+                  _ProfileStat(
+                    icon: Icons.queue_play_next_rounded,
+                    value: '${playbackQueue.length}',
+                    label: 'Antrean',
+                  ),
+                ],
               ),
             ],
           ),
@@ -588,7 +856,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               children: [
                 for (final entry in const [
                   ('all', 'Semua'),
-                  ('watching', 'Sedang ditonton'),
+                  ('watching', 'Lanjut Nonton'),
                   ('completed', 'Selesai'),
                 ])
                   Padding(
@@ -684,6 +952,26 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                     ),
                                   ),
                                 ),
+                                Positioned(
+                                  top: 4,
+                                  right: 4,
+                                  child: Material(
+                                    color: Colors.black.withValues(alpha: 0.7),
+                                    shape: const CircleBorder(),
+                                    child: InkWell(
+                                      customBorder: const CircleBorder(),
+                                      onTap: () => _removeHistoryItem(item),
+                                      child: const Padding(
+                                        padding: EdgeInsets.all(6),
+                                        child: Icon(
+                                          Icons.close_rounded,
+                                          size: 16,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               ],
                             ),
                           ),
@@ -742,6 +1030,28 @@ class _LibraryScreenState extends State<LibraryScreen> {
         const Divider(height: 24),
 
         // Library Playlists / Quick Options
+        ListTile(
+          leading: const Icon(
+            Icons.queue_play_next_rounded,
+            color: AppTheme.brandCyan,
+          ),
+          title: const Text(
+            'Putar Berikutnya',
+            style: TextStyle(color: AppTheme.ytTextPrimary),
+          ),
+          subtitle: Text(
+            '${playbackQueue.length} episode dalam antrean',
+            style: const TextStyle(
+              fontSize: 12,
+              color: AppTheme.ytTextSecondary,
+            ),
+          ),
+          trailing: const Icon(
+            Icons.chevron_right,
+            color: AppTheme.ytTextSecondary,
+          ),
+          onTap: _showPlaybackQueueSheet,
+        ),
         ListTile(
           leading: const Icon(
             Icons.watch_later_outlined,
@@ -1021,6 +1331,279 @@ class _LibraryScreenState extends State<LibraryScreen> {
         ),
         ListTile(
           leading: const Icon(
+            Icons.timer_outlined,
+            color: AppTheme.ytTextPrimary,
+          ),
+          title: const Text('Countdown episode berikutnya'),
+          subtitle: Text(
+            _storage.getNextEpisodeCountdown() == 0
+                ? 'Langsung putar tanpa konfirmasi'
+                : '${_storage.getNextEpisodeCountdown()} detik untuk membatalkan',
+          ),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () async {
+            final selected = await showDialog<int>(
+              context: context,
+              builder: (dialogContext) => SimpleDialog(
+                title: const Text('Countdown autoplay'),
+                children: [
+                  for (final seconds in const [0, 3, 5, 10, 15])
+                    ListTile(
+                      title: Text(
+                        seconds == 0 ? 'Tanpa countdown' : '$seconds detik',
+                      ),
+                      trailing: _storage.getNextEpisodeCountdown() == seconds
+                          ? const Icon(Icons.check_rounded)
+                          : null,
+                      onTap: () => Navigator.pop(dialogContext, seconds),
+                    ),
+                ],
+              ),
+            );
+            if (selected != null) {
+              await _storage.setNextEpisodeCountdown(selected);
+            }
+          },
+        ),
+        ListTile(
+          leading: const Icon(
+            Icons.high_quality_rounded,
+            color: AppTheme.ytTextPrimary,
+          ),
+          title: const Text('Kualitas stream default'),
+          subtitle: Text(
+            _storage.getPreferredQuality() == 'auto'
+                ? 'Otomatis dari server'
+                : _storage.getPreferredQuality(),
+          ),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () async {
+            final selected = await showDialog<String>(
+              context: context,
+              builder: (dialogContext) => SimpleDialog(
+                title: const Text('Kualitas pilihan'),
+                children: [
+                  for (final quality in const [
+                    'auto',
+                    '360p',
+                    '480p',
+                    '720p',
+                    '1080p',
+                  ])
+                    ListTile(
+                      title: Text(quality == 'auto' ? 'Otomatis' : quality),
+                      trailing: _storage.getPreferredQuality() == quality
+                          ? const Icon(Icons.check_rounded)
+                          : null,
+                      onTap: () => Navigator.pop(dialogContext, quality),
+                    ),
+                ],
+              ),
+            );
+            if (selected != null) await _storage.setPreferredQuality(selected);
+          },
+        ),
+        SwitchListTile.adaptive(
+          secondary: const Icon(
+            Icons.data_saver_on_rounded,
+            color: AppTheme.ytTextPrimary,
+          ),
+          title: const Text('Mode hemat data'),
+          subtitle: const Text(
+            'Pilih kualitas terendah saat Auto dan kurangi cache gambar memori.',
+          ),
+          value: _storage.getDataSaverEnabled(),
+          activeTrackColor: AppTheme.ytRed,
+          onChanged: _storage.setDataSaverEnabled,
+        ),
+        SwitchListTile.adaptive(
+          secondary: const Icon(
+            Icons.wifi_rounded,
+            color: AppTheme.ytTextPrimary,
+          ),
+          title: const Text('Download hanya melalui Wi-Fi'),
+          subtitle: const Text(
+            'Antrean menunggu Wi-Fi tanpa gagal atau memakai data seluler.',
+          ),
+          value: _storage.getWifiOnlyDownloads(),
+          activeTrackColor: AppTheme.ytRed,
+          onChanged: _storage.setWifiOnlyDownloads,
+        ),
+        ListTile(
+          leading: const Icon(
+            Icons.replay_rounded,
+            color: AppTheme.ytTextPrimary,
+          ),
+          title: const Text('Retry download otomatis'),
+          subtitle: Text(
+            '${_storage.getDownloadRetries()} kali dengan jeda bertahap',
+          ),
+          trailing: DropdownButton<int>(
+            value: _storage.getDownloadRetries(),
+            items: [
+              for (var value = 0; value <= 5; value++)
+                DropdownMenuItem(value: value, child: Text('$value')),
+            ],
+            onChanged: (value) {
+              if (value != null) _storage.setDownloadRetries(value);
+            },
+          ),
+        ),
+        ListTile(
+          leading: const Icon(
+            Icons.low_priority_rounded,
+            color: AppTheme.ytTextPrimary,
+          ),
+          title: const Text('Download bersamaan'),
+          subtitle: const Text(
+            'Batasi antrean agar perangkat tetap responsif.',
+          ),
+          trailing: DropdownButton<int>(
+            value: _storage.getDownloadConcurrency(),
+            items: [
+              for (var value = 1; value <= 3; value++)
+                DropdownMenuItem(value: value, child: Text('$value')),
+            ],
+            onChanged: (value) async {
+              if (value == null) return;
+              await _storage.setDownloadConcurrency(value);
+              await _apiService.configureDownloadPolicy();
+            },
+          ),
+        ),
+        ListTile(
+          leading: const Icon(
+            Icons.storage_rounded,
+            color: AppTheme.ytTextPrimary,
+          ),
+          title: const Text('Sisa ruang minimum'),
+          subtitle: Text(
+            'Download baru ditahan jika ruang bebas kurang dari ${_storage.getMinimumFreeSpaceMb()} MB.',
+          ),
+          trailing: DropdownButton<int>(
+            value: _storage.getMinimumFreeSpaceMb(),
+            items: const [
+              DropdownMenuItem(value: 256, child: Text('256 MB')),
+              DropdownMenuItem(value: 512, child: Text('512 MB')),
+              DropdownMenuItem(value: 1024, child: Text('1 GB')),
+              DropdownMenuItem(value: 2048, child: Text('2 GB')),
+            ],
+            onChanged: (value) async {
+              if (value == null) return;
+              await _storage.setMinimumFreeSpaceMb(value);
+              await _apiService.configureDownloadPolicy();
+            },
+          ),
+        ),
+        SwitchListTile.adaptive(
+          secondary: const Icon(
+            Icons.auto_delete_outlined,
+            color: AppTheme.ytTextPrimary,
+          ),
+          title: const Text('Hapus download setelah selesai ditonton'),
+          subtitle: const Text(
+            'Opt-in: file episode dihapus saat progress mencapai 90%.',
+          ),
+          value: _storage.getAutoDeleteWatchedDownloads(),
+          activeTrackColor: AppTheme.ytRed,
+          onChanged: _storage.setAutoDeleteWatchedDownloads,
+        ),
+        ListTile(
+          leading: const Icon(
+            Icons.text_fields_rounded,
+            color: AppTheme.ytTextPrimary,
+          ),
+          title: const Text('Ukuran teks aplikasi'),
+          subtitle: Slider(
+            value: _storage.getTextScale(),
+            min: 0.9,
+            max: 1.3,
+            divisions: 4,
+            label: '${(_storage.getTextScale() * 100).round()}%',
+            onChanged: _storage.setTextScale,
+          ),
+        ),
+        SwitchListTile.adaptive(
+          secondary: const Icon(
+            Icons.restore_page_outlined,
+            color: AppTheme.ytTextPrimary,
+          ),
+          title: const Text('Tawarkan pemulihan sesi terakhir'),
+          subtitle: const Text(
+            'Simpan halaman detail/player terakhir selama maksimal 7 hari.',
+          ),
+          value: _storage.getSessionRestoreEnabled(),
+          activeTrackColor: AppTheme.ytRed,
+          onChanged: _storage.setSessionRestoreEnabled,
+        ),
+        SwitchListTile.adaptive(
+          secondary: const Icon(
+            Icons.privacy_tip_outlined,
+            color: AppTheme.ytTextPrimary,
+          ),
+          title: const Text('Lindungi tampilan sensitif'),
+          subtitle: const Text(
+            'Blokir screenshot dan preview aplikasi pada recent apps Android.',
+          ),
+          value: _storage.getPrivacyShieldEnabled(),
+          activeTrackColor: AppTheme.ytRed,
+          onChanged: (enabled) async {
+            await _storage.setPrivacyShieldEnabled(enabled);
+            await PictureInPictureService().setPrivacyShield(enabled);
+          },
+        ),
+        SwitchListTile.adaptive(
+          secondary: const Icon(
+            Icons.picture_in_picture_alt_rounded,
+            color: AppTheme.ytTextPrimary,
+          ),
+          title: const Text(
+            'Picture-in-Picture otomatis',
+            style: TextStyle(color: AppTheme.ytTextPrimary),
+          ),
+          subtitle: const Text(
+            'Tampilkan mini player saat meninggalkan aplikasi dari layar tonton (Android 8+).',
+            style: TextStyle(fontSize: 12, color: AppTheme.ytTextSecondary),
+          ),
+          value: _storage.getPictureInPictureEnabled(),
+          activeTrackColor: AppTheme.ytRed,
+          onChanged: (enabled) async {
+            final pip = PictureInPictureService();
+            if (enabled && !await pip.isSupported()) {
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Picture-in-Picture tidak didukung atau belum diizinkan perangkat ini.',
+                  ),
+                ),
+              );
+              return;
+            }
+            await _storage.setPictureInPictureEnabled(enabled);
+            await pip.setEnabled(enabled);
+          },
+        ),
+        SwitchListTile.adaptive(
+          secondary: const Icon(
+            Icons.notification_important_outlined,
+            color: AppTheme.ytTextPrimary,
+          ),
+          title: const Text('Kontrol player di notifikasi'),
+          subtitle: const Text(
+            'Opt-in Android: Putar/Jeda/Berikutnya dari notification dan lock screen.',
+          ),
+          value: _storage.getMediaNotificationEnabled(),
+          activeTrackColor: AppTheme.ytRed,
+          onChanged: (enabled) async {
+            await _storage.setMediaNotificationEnabled(enabled);
+            if (!enabled) {
+              await PictureInPictureService().clearMediaPlayback();
+            }
+          },
+        ),
+        ListTile(
+          leading: const Icon(
             Icons.monitor_heart_outlined,
             color: AppTheme.ytTextPrimary,
           ),
@@ -1048,7 +1631,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'AnimeTube App v1.11.0',
+                'AnimeTube App v1.20.0',
                 style: TextStyle(fontSize: 12, color: AppTheme.ytTextTertiary),
               ),
               SizedBox(height: 2),
@@ -1060,6 +1643,58 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ProfileStat extends StatelessWidget {
+  final IconData icon;
+  final String value;
+  final String label;
+
+  const _ProfileStat({
+    required this.icon,
+    required this.value,
+    required this.label,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      constraints: const BoxConstraints(minWidth: 76),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+      decoration: BoxDecoration(
+        color: AppTheme.glassHighlight,
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: AppTheme.glassBorder, width: 0.6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: AppTheme.brandCyan),
+          const SizedBox(width: 7),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  color: AppTheme.ytTextPrimary,
+                ),
+              ),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 9,
+                  color: AppTheme.ytTextSecondary,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:background_downloader/background_downloader.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../models/anime_model.dart';
@@ -8,6 +12,7 @@ import '../theme/app_theme.dart';
 import '../widgets/anime_video_card.dart';
 import '../widgets/provider_picker_sheet.dart';
 import '../widgets/shimmer_loading.dart';
+import 'offline_player_screen.dart';
 
 class SearchScreen extends StatefulWidget {
   final String initialProvider;
@@ -44,6 +49,7 @@ class _SearchScreenState extends State<SearchScreen> {
   String? _lastSuccessfulQuery;
   String? _lastSuccessfulProvider;
   int _searchGeneration = 0;
+  List<TaskRecord> _offlineRecords = const [];
 
   @override
   void initState() {
@@ -51,6 +57,72 @@ class _SearchScreenState extends State<SearchScreen> {
     _provider = AnimeProviders.isSelectable(widget.initialProvider)
         ? widget.initialProvider
         : AnimeProviders.fallbackId;
+    _loadOfflineRecords();
+  }
+
+  Future<void> _loadOfflineRecords() async {
+    if (kIsWeb) return;
+    try {
+      final records = await _apiService.getDownloadRecords();
+      if (!mounted) return;
+      setState(() {
+        _offlineRecords = records
+            .where(
+              (record) =>
+                  record.status == TaskStatus.complete &&
+                  _apiService.downloadContentError(record.task) == null,
+            )
+            .toList();
+      });
+    } catch (_) {
+      // Pencarian online/lokal lain tetap bekerja bila downloader tidak ada.
+    }
+  }
+
+  Map<String, dynamic> _downloadMetadata(Task task) {
+    try {
+      return Map<String, dynamic>.from(json.decode(task.metaData) as Map);
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  List<TaskRecord> get _offlineMatches {
+    final query = _draftQuery.trim().toLowerCase();
+    if (query.isEmpty) return const [];
+    return _offlineRecords.where((record) {
+      final metadata = _downloadMetadata(record.task);
+      return [
+        metadata['title'],
+        metadata['quality'],
+        metadata['provider'],
+        record.task.filename,
+      ].any((value) => value?.toString().toLowerCase().contains(query) == true);
+    }).toList();
+  }
+
+  Future<void> _openOfflineRecord(TaskRecord record) async {
+    final path = _apiService.downloadPublicPath(record.task);
+    final metadata = _downloadMetadata(record.task);
+    if (path != null && path.startsWith('content://') && mounted) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => OfflinePlayerScreen(
+            title: metadata['title']?.toString() ?? record.task.displayName,
+            fileUri: path,
+          ),
+        ),
+      );
+      return;
+    }
+    final opened = await _apiService.openDownload(record.task);
+    if (!mounted || opened) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('File offline tidak ditemukan atau belum dapat dibuka.'),
+      ),
+    );
   }
 
   @override
@@ -328,6 +400,35 @@ class _SearchScreenState extends State<SearchScreen> {
     }
 
     if (_errorMessage != null) {
+      final localItems = _storage.searchLocalAnime(_draftQuery);
+      final offlineMatches = _offlineMatches;
+      if (localItems.isNotEmpty || offlineMatches.isNotEmpty) {
+        return ListView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.only(bottom: 20),
+          children: [
+            MaterialBanner(
+              content: Text(
+                'Hasil online belum dapat dimuat. Hasil perangkat tetap tersedia: $_errorMessage',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => _performSearch(_controller.text),
+                  child: const Text('Coba lagi'),
+                ),
+              ],
+            ),
+            if (localItems.isNotEmpty) ...[
+              const _SectionTitle(title: 'Dari perangkat ini • tanpa API'),
+              ...localItems.take(8).map((item) => AnimeVideoCard(item: item)),
+            ],
+            if (offlineMatches.isNotEmpty) ...[
+              const _SectionTitle(title: 'Video offline • tanpa API'),
+              ...offlineMatches.take(8).map(_offlineTile),
+            ],
+          ],
+        );
+      }
       return _SearchMessage(
         icon: Icons.search_off,
         iconColor: AppTheme.ytRed,
@@ -339,7 +440,9 @@ class _SearchScreenState extends State<SearchScreen> {
     }
 
     if (_hasSearched) {
-      if (_results.isEmpty) {
+      final localItems = _storage.searchLocalAnime(_draftQuery);
+      final offlineMatches = _offlineMatches;
+      if (_results.isEmpty && localItems.isEmpty && offlineMatches.isEmpty) {
         return _SearchMessage(
           icon: Icons.movie_filter_outlined,
           title: 'Tidak ada hasil',
@@ -347,16 +450,25 @@ class _SearchScreenState extends State<SearchScreen> {
               'Anime "${_controller.text}" tidak ditemukan di ${AnimeProviders.byId(_provider).name}. Coba ejaan lain atau pilih sumber berbeda.',
         );
       }
-      return ListView.builder(
+      return ListView(
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         padding: const EdgeInsets.only(bottom: 16),
-        itemCount: _results.length + 1,
-        itemBuilder: (context, index) {
-          if (index == 0) {
-            return Padding(
+        children: [
+          if (localItems.isNotEmpty) ...[
+            const _SectionTitle(title: 'Dari perangkat ini • tanpa API'),
+            ...localItems.take(6).map((item) => AnimeVideoCard(item: item)),
+            const Divider(height: 24),
+          ],
+          if (offlineMatches.isNotEmpty) ...[
+            const _SectionTitle(title: 'Video offline • tanpa API'),
+            ...offlineMatches.take(6).map(_offlineTile),
+            const Divider(height: 24),
+          ],
+          if (_results.isNotEmpty) ...[
+            Padding(
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
               child: Text(
-                '${_results.length} hasil untuk "${_lastSuccessfulQuery ?? _controller.text}" • ${AnimeProviders.byId(_provider).name}',
+                '${_results.length} hasil online untuk "${_lastSuccessfulQuery ?? _controller.text}" • ${AnimeProviders.byId(_provider).name}',
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
@@ -364,10 +476,10 @@ class _SearchScreenState extends State<SearchScreen> {
                   fontSize: 12,
                 ),
               ),
-            );
-          }
-          return AnimeVideoCard(item: _results[index - 1]);
-        },
+            ),
+            ..._results.map((item) => AnimeVideoCard(item: item)),
+          ],
+        ],
       );
     }
 
@@ -381,6 +493,7 @@ class _SearchScreenState extends State<SearchScreen> {
   Widget _buildSuggestions(List<String> history) {
     final suggestions = _localSuggestions(history);
     final localItems = _storage.searchLocalAnime(_draftQuery);
+    final offlineMatches = _offlineMatches;
     return ListView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.only(top: 8, bottom: 24),
@@ -396,6 +509,11 @@ class _SearchScreenState extends State<SearchScreen> {
         if (localItems.isNotEmpty) ...[
           const _SectionTitle(title: 'Dari perangkat ini • tanpa API'),
           ...localItems.take(6).map((item) => AnimeVideoCard(item: item)),
+          const Divider(height: 24),
+        ],
+        if (offlineMatches.isNotEmpty) ...[
+          const _SectionTitle(title: 'Video offline • tanpa API'),
+          ...offlineMatches.take(6).map(_offlineTile),
           const Divider(height: 24),
         ],
         if (suggestions.isNotEmpty) ...[
@@ -424,7 +542,7 @@ class _SearchScreenState extends State<SearchScreen> {
               onTap: () => _performSearch(query),
             ),
           ),
-        ] else if (localItems.isEmpty)
+        ] else if (localItems.isEmpty && offlineMatches.isEmpty)
           const _SearchMessage(
             icon: Icons.manage_search,
             title: 'Tekan tombol cari',
@@ -432,6 +550,23 @@ class _SearchScreenState extends State<SearchScreen> {
                 'Tidak ada saran lokal yang cocok. Pencarian API hanya dilakukan setelah kamu menekan cari.',
           ),
       ],
+    );
+  }
+
+  Widget _offlineTile(TaskRecord record) {
+    final metadata = _downloadMetadata(record.task);
+    return ListTile(
+      leading: const Icon(Icons.offline_pin_rounded, color: Colors.greenAccent),
+      title: Text(
+        metadata['title']?.toString() ?? record.task.displayName,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text(
+        '${metadata['quality'] ?? 'Video'} • ${metadata['provider'] ?? 'AnimeTube'}',
+      ),
+      trailing: const Icon(Icons.play_circle_outline_rounded),
+      onTap: () => _openOfflineRecord(record),
     );
   }
 

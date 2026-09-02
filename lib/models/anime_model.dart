@@ -246,6 +246,28 @@ class AnimeDetail {
       provider: provider,
     );
   }
+
+  Map<String, dynamic> toJson() => {
+    'title': title,
+    'japaneseTitle': japaneseTitle,
+    'poster': poster,
+    'score': score,
+    'producers': producers,
+    'type': type,
+    'status': status,
+    'totalEpisodes': totalEpisodes,
+    'duration': duration,
+    'releaseDate': releaseDate,
+    'studio': studio,
+    'genreList': genres.map((genre) => {'title': genre}).toList(),
+    'synopsis': synopsis,
+    'episodeList': episodeList.map((episode) => episode.toJson()).toList(),
+    'recommendedAnimeList': recommendedAnimeList
+        .map((anime) => anime.toJson())
+        .toList(),
+    'animeId': animeId,
+    'provider': provider,
+  };
 }
 
 /// Episode representation

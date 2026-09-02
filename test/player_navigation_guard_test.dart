@@ -115,5 +115,26 @@ void main() {
       expect(script, contains("anchor.target = '_self'"));
       expect(script, isNot(contains('window.open = () => null')));
     });
+
+    test('bridge fullscreen melaporkan masuk dan keluar player WebView', () {
+      final script = PlayerNavigationGuard.fullscreenBridgeScript;
+      expect(script, contains('AnimeTubeFullscreen.postMessage'));
+      expect(script, contains("'fullscreenchange'"));
+      expect(script, contains("'webkitbeginfullscreen'"));
+      expect(script, contains("'webkitendfullscreen'"));
+      expect(script, contains("send('enter')"));
+      expect(script, contains("send('exit')"));
+    });
+
+    test('bridge playback mendeteksi video WebView yang selesai', () {
+      final script = PlayerNavigationGuard.playbackBridgeScript;
+      expect(script, contains("AnimeTubePlayback.postMessage('ended')"));
+      expect(script, contains("addEventListener('ended'"));
+      expect(script, contains("addEventListener('timeupdate'"));
+      expect(script, contains("type: 'progress'"));
+      expect(script, contains("addEventListener('pagehide'"));
+      expect(script, contains('MutationObserver'));
+      expect(script, contains("querySelectorAll('video')"));
+    });
   });
 }

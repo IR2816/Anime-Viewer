@@ -1,5 +1,141 @@
 # Konteks Proyek: AnimeTube
 
+## Update v1.20.0 (2026-09-02)
+
+- Header utama AnimeTube sekarang konsisten pada keempat tab, termasuk Profil,
+  sehingga tab terakhir tidak lagi terlihat terpotong dari identitas aplikasi.
+- Smart resume memulai ulang progress di bawah 30 detik, tidak melanjutkan
+  episode yang sudah selesai, dan menandai selesai jika sudah melewati 75%
+  dengan sisa maksimal dua menit. Perhitungan hanya memakai timeline lokal.
+- Detail episode memiliki sleep timer 15/30/60 menit atau berhenti setelah
+  episode berakhir. Timer menjeda native player dan mencoba menjeda elemen
+  video WebView yang dapat diakses; iframe lintas-origin tetap best-effort.
+- Player inline memiliki kunci sentuhan untuk mencegah seek/tap tidak sengaja.
+  Detail seri dapat menandai semua episode, menandai sampai episode tertentu,
+  atau mereset progress seri melalui satu write `StorageService`.
+- Filter riwayat diperjelas menjadi `Lanjut Nonton`. Semua fitur QoL ini tidak
+  melakukan polling, prefetch, atau request API tambahan.
+
+## Update v1.19.2 (2026-09-02)
+
+- Detail seri memperbarui daftar setelah kembali dari player. Setiap episode
+  menampilkan centang dan `Selesai ditonton`, atau ikon jam beserta
+  `Lanjut mm:ss` dan persentase untuk tontonan yang belum selesai.
+- Detail episode sengaja tidak menampilkan menit progress: episode selesai
+  memakai centang, sedangkan episode yang pernah dibuka tetapi belum selesai
+  hanya memakai ikon jam dengan tooltip aksesibel.
+- Pembuatan history nol detik ditunggu sebelum layar player selesai loading dan
+  penyelesaian playback memicu refresh visual. Semuanya memakai penyimpanan
+  lokal dan tidak menambah request API.
+
+## Update v1.19.1 (2026-09-01)
+
+- Progress player native disimpan lokal setiap sekitar lima detik dan dipaksa
+  masuk antrean penyimpanan saat aplikasi menjadi inactive/background, layar
+  tonton ditutup, atau episode selesai. Write diserialisasi agar callback yang
+  berdekatan tidak mengembalikan progress ke posisi lama.
+- Player WebView mengirim posisi dan durasi secara best-effort dari elemen
+  `<video>` yang dapat diakses, termasuk saat pause dan pagehide. Iframe
+  lintas-origin tetap tidak dapat dibaca; aplikasi menyimpan status
+  `Sudah dibuka` tanpa mengarang waktu tontonan.
+- Daftar episode seri kini menampilkan `Lanjut mm:ss`, persentase, atau
+  `Selesai ditonton`, sedangkan riwayat nol detik dibedakan sebagai
+  `Sudah dibuka`. Semua progress tetap lokal dan tidak menambah request API.
+
+## Update v1.19.0 (2026-09-01)
+
+- Download Manager menjadi perpustakaan offline: filter `Offline` menampilkan
+  file valid beserta estimasi total ukuran, pencarian global ikut menemukan
+  video offline, dan URI `content://` Android diputar langsung di player native
+  tanpa request API. Path lama/non-content tetap memakai pembuka file sistem.
+- Downloader menerapkan holding queue native dengan 1-3 download bersamaan,
+  maksimal satu koneksi aktif per host, serta pemeriksaan sisa ruang minimum
+  128-4096 MB. Kebijakan dibaca dari `StorageService` dan dapat diterapkan ulang
+  tanpa memanggil API anime. Pengguna dapat menghapus manual semua download
+  episode selesai atau mengaktifkan auto-delete opt-in pada progress 90%.
+- Mode hemat data memilih kualitas terendah saat kualitas default masih Auto dan
+  mengurangi cache gambar memori. Ukuran/bitrate yang tidak diberikan server
+  tidak boleh dipalsukan; aplikasi hanya menampilkan ukuran yang benar-benar
+  dilaporkan downloader.
+- Detail/player terakhir disimpan maksimal tujuh hari. Peluncuran berikutnya
+  menawarkan Lanjutkan/Nanti/Hapus sebelum membuka route sehingga tidak ada
+  request tersembunyi. Progress player tetap berasal dari riwayat lokal.
+- Backup dapat diekspor/impor sebagai `.animetube-backup` melalui Android
+  document picker atau tetap melalui clipboard. Bridge membatasi file 8 MB,
+  tidak memakai server, dan restore tetap melewati validator `StorageService`.
+- Storage memiliki schema version 2 dan migrasi idempotent untuk provider,
+  kualitas, concurrency, serta batas ruang. Upgrade APK tidak menghapus data
+  lokal lama dan backup tetap memakai envelope kompatibel versi 1.
+- Kontrol Putar/Jeda/Berikutnya pada notification/lock screen bersifat opt-in.
+  Android meminta izin notification saat fitur benar-benar dipakai; penolakan
+  izin tidak mengganggu player. Kontrol memakai channel platform yang sama
+  dengan PiP dan hanya aktif untuk native player.
+- `integration_test/local_reliability_test.dart` memverifikasi persistence dan
+  native bridge tanpa request API. Jalankan pada device/emulator Android,
+  jangan menambahkan integration test yang memanggil katalog publik otomatis.
+
+## Update v1.18.0 (2026-08-31)
+
+- Detail seri menampilkan tag metadata lengkap dan filter episode lokal untuk
+  Semua, Belum, Berjalan, atau Selesai, pencarian judul/nomor, serta urutan
+  lama/terbaru. Detail episode menampilkan provider, kualitas, server, status
+  tonton, Like, Simpan, genre, nomor episode, dan tipe sebagai visual cue.
+- Koleksi dapat dikelompokkan ke folder lokal melalui tekan lama pada kartu.
+  Folder tidak mengubah status Simpan utama dan seluruh identitas tetap
+  provider-aware. Pencarian lokal juga memeriksa Like, antrean, dan folder.
+- Detail seri sukses disimpan sebagai snapshot lokal terbatas (30 seri,
+  maksimal 300 episode per seri) dan dipakai saat jaringan gagal. Snapshot
+  tidak memicu request tambahan dan bukan salinan video offline.
+- Player native mendukung kecepatan 0.5x-2x, double-tap kiri/kanan untuk mundur
+  atau maju 10 detik, gesture vertikal volume/kecerahan Android, marker Skip
+  OP/ED lokal per seri, dan dialog countdown sebelum episode berikutnya.
+  Gesture progress dan marker OP/ED hanya berlaku pada stream native; iframe
+  lintas-origin tidak selalu memberi akses ke timeline.
+- Preferensi lokal baru meliputi kualitas stream utama, download hanya Wi-Fi,
+  jumlah retry download, countdown episode berikutnya, skala teks, dan Privacy
+  Shield Android (`FLAG_SECURE`). Restore backup langsung menerapkan Privacy
+  Shield; seluruh preferensi baru ikut backup, sedangkan file download tetap
+  spesifik perangkat.
+- Pengaturan kualitas/server hanya memengaruhi pemilihan dari data yang sudah
+  tersedia. Resolusi `serverId` baru dilakukan saat benar-benar diperlukan,
+  sehingga QoL ini tidak menambah polling atau prefetch API.
+
+## Update v1.17.0 (2026-08-30)
+
+- Kartu feed/rilisan terbaru tetap membuka episode secara langsung. Kartu yang
+  berasal dari tab Koleksi memakai `openAsSavedSeries` dan membuka detail seri
+  tanpa autoplay; video standalone tetap langsung ke player karena tidak
+  mempunyai detail seri yang valid.
+- State navigasi lokal sekarang menyimpan tab utama, tab Eksplor, kategori
+  Beranda, jumlah item infinite-scroll yang sudah dibuka, dan posisi scroll per
+  provider melalui `StorageService`. `MaterialApp` juga mempunyai restoration
+  scope. Pemulihan state tidak melakukan request tambahan di luar request yang
+  memang dibutuhkan layar ketika proses aplikasi dibuat ulang.
+- Picture-in-Picture bersifat opt-in melalui tab Anda. `WatchScreen` memberi
+  status player aktif ke `PictureInPictureService`; Android 8+ dapat masuk PiP
+  otomatis ketika pengguna meninggalkan aplikasi atau secara manual lewat
+  tombol Mini Player. Perangkat/platform yang tidak mendukung gagal dengan
+  aman dan tidak mengubah playback normal.
+- Activity Android memakai `alwaysRetainTaskState` agar berpindah aplikasi dan
+  kembali melalui recent apps tidak mereset task Flutter ke halaman root.
+
+## Update v1.16.0 (2026-08-30)
+
+- Autoplay episode berikutnya aktif secara default dan tetap dapat dimatikan
+  pengguna dari layar tonton maupun tab Anda.
+- Player native mendeteksi akhir durasi, sedangkan player WebView memasang
+  bridge lokal `AnimeTubePlayback` untuk elemen video yang dapat diakses.
+  Embed lintas-origin yang menyembunyikan video di dalam iframe tetap dapat
+  membatasi deteksi; tombol `Berikutnya` disediakan sebagai fallback.
+- Saat sebuah episode seri selesai, episode numerik berikutnya diprioritaskan
+  sebelum antrean lintas-seri. Perpindahan memakai data episode yang sudah
+  termuat sehingga tidak menambah request API.
+- Riwayat dapat dihapus per video dari kartu riwayat dan dipulihkan lewat aksi
+  `Urungkan`. Operasi ini hanya menggunakan `StorageService`.
+- Tab Anda memakai dashboard `Profil Lokal` berbasis Anime Glass dengan
+  statistik riwayat, selesai ditonton, tonton nanti, dan antrean. Identitas
+  akun/premium palsu dihapus karena aplikasi tidak memakai autentikasi.
+
 ## Tujuan
 
 AnimeTube adalah klien Flutter lintas platform untuk menemukan anime, melihat detail dan episode, lalu membuka streaming dari sumber yang disediakan REST API. UI mengikuti pola YouTube dark mode: feed kartu video, shorts shelf, bottom navigation, koleksi, riwayat, serta menu tindakan. Proyek ini bukan server API atau scraper; jangan menambahkan scraping, unduhan media, atau endpoint baru tanpa instruksi eksplisit.
@@ -34,7 +170,9 @@ Download Manager Android memakai `background_downloader` tetapi seluruh enqueue 
 
 Detail episode memakai badge provider/kualitas/server, judul dengan hierarki kuat, kartu seri yang tidak menampilkan jumlah episode `0`, tindakan horizontal yang aman di layar kecil, dan kartu "Tentang Episode" yang mengambil skor, status, sinopsis, serta genre dari `AnimeDetail`. Jika detail sudah selesai dimuat tetapi rekomendasi kosong, tampilkan empty state, bukan loading tanpa akhir.
 
-Player menyimpan nama server pilihan terakhir per provider melalui `StorageService`. Inisialisasi controller memakai generation token: hasil async dari server lama wajib dibuang ketika URL berubah atau widget ditutup, dan controller native yang gagal/stale wajib di-dispose. Kegagalan main-frame WebView atau error native player dapat memicu percobaan server cadangan yang belum gagal; jangan melakukan probe/ping server di latar belakang. Autoplay episode berikutnya bersifat opt-in, hanya memakai daftar episode yang sudah dimuat, dan status selesai ditentukan pada progress minimal 90%. Konten tanpa `animeSlug` diperlakukan sebagai video standalone, bukan seri palsu.
+Player menyimpan nama server pilihan terakhir per provider melalui `StorageService`. Inisialisasi controller memakai generation token: hasil async dari server lama wajib dibuang ketika URL berubah atau widget ditutup, dan controller native yang gagal/stale wajib di-dispose. Kegagalan main-frame WebView atau error native player dapat memicu percobaan server cadangan yang belum gagal; jangan melakukan probe/ping server di latar belakang. Autoplay episode berikutnya aktif secara default tetapi dapat dimatikan, hanya memakai daftar episode yang sudah dimuat, dan status selesai ditentukan pada progress minimal 90%. Konten tanpa `animeSlug` diperlakukan sebagai video standalone, bukan seri palsu. Fullscreen native mengunci `landscapeLeft/landscapeRight` melalui konfigurasi Chewie. WebView menyuntikkan `fullscreenBridgeScript` dan menerima event melalui channel `AnimeTubeFullscreen`; keluar fullscreen, mengganti controller, atau menutup widget wajib mengembalikan orientasi ke `portraitUp` agar halaman lain tidak tertinggal landscape.
+
+Tracking pintar tetap lokal: detail seri menghitung jumlah episode selesai dari riwayat provider-aware, pengguna dapat menandai episode selesai/belum ditonton secara manual, dan status tersebut memakai kontrak `WatchHistoryItem` yang sama dengan progress player. Antrean Putar Berikutnya disimpan sebagai `AnimeItem` yang wajib memiliki `directEpisodeId`; identitasnya adalah provider + episode ID. Pengguna dapat menambah/menghapus dari Watch/Detail, mengubah urutan di tab Anda, dan autoplay memprioritaskan antrean sebelum episode seri berikutnya. Membaca atau mengubah tracking/antrean tidak boleh membuat request API.
 
 ## Provider dan kontrak data
 
@@ -65,15 +203,17 @@ Base URL saat ini adalah `https://www.sankavollerei.web.id`. Perubahan endpoint 
 
 Endpoint `/anime/schedule` saat ini mengirim `data` langsung sebagai list dengan key `anime_list`; parser tetap menerima format lama `data.scheduleList` dan `animeList`. Parser model wajib menormalisasi nested `Map`, melewati entry list yang rusak, serta meng-clamp angka progress/durasi lokal agar satu entry provider atau backup yang cacat tidak menggagalkan seluruh layar. Parser jadwal/genre wajib memvalidasi tipe envelope sebelum indexing agar perubahan API menghasilkan pesan ramah, bukan raw type exception. Error jadwal dan genre ditampilkan per-tab sehingga satu endpoint tidak mematikan endpoint lain.
 
-Explore melakukan lazy-load saat tab pertama kali dibuka dan hanya memanggil jadwal/genre bila capability tersebut tersedia pada `AnimeProviderConfig`. Tab yang tidak didukung menampilkan state informatif tanpa fallback ke domain lain. Parser generik menormalisasi envelope list/map dan tetap mempertahankan provider pada setiap item.
+Explore memiliki tab Kategori, Genre, dan Jadwal. Kategori provider didefinisikan terpusat melalui `AnimeProviders.browseCategoriesFor`, bukan di screen; endpoint baru hanya dipanggil setelah pengguna memilih kategori dan halaman lanjutan hanya dimuat lewat tombol eksplisit. Genre dan Jadwal benar-benar lazy: masing-masing baru melakukan request ketika tab tersebut dipilih dan capability tersedia pada `AnimeProviderConfig`. Genre/kategori berpagination menawarkan tombol muat halaman berikutnya, melakukan deduplikasi provider + ID, dan tidak prefetch. Tab yang tidak didukung menampilkan state informatif tanpa fallback ke domain lain. Parser generik menormalisasi envelope list/map dan tetap mempertahankan provider pada setiap item.
+
+Kategori Nekopoi mencakup Semua Seri (`hentai-list`), Hentai Terbaru, JAV/3D Terbaru, 3D Hentai, dan JAV Cosplay. Respons nyata `hentai-list` mengirim seluruh katalog sekaligus sehingga kategori itu tidak boleh menawarkan pagination palsu. Respons kategori episode/JAV/3D wajib diberi label section saat dinormalisasi agar video standalone membawa `directEpisodeId` dan langsung membuka player. Kategori Winbu dibatasi pada rantai detail anime/donghua yang sudah didukung; jangan menampilkan Film/Series sebelum routing detail tipe tersebut tersedia.
 
 Pencarian hanya mengirim request setelah pengguna menekan tombol cari/submit dan membutuhkan minimal dua karakter; perubahan teks hanya memfilter saran lokal dari riwayat serta daftar saran bawaan. Layar pencarian membuka picker sumber yang sama dengan Header/Profile, mencegah respons query lama menimpa query/provider terbaru, menghindari request ulang untuk hasil identik yang masih tampil, dan mendukung penghapusan riwayat per item. Jangan menambahkan pencarian API per-keystroke atau pencarian serentak ke seluruh provider karena boros rate limit.
 
 Feed Beranda memakai infinite scroll hibrida. Sepuluh item dari respons yang sudah tersedia dibuka per batch tanpa request jaringan. Setelah seluruh batch lokal habis, hanya provider dengan `{page}` pada `homePathTemplate` atau `homePaginationPathTemplate` khusus yang boleh meminta halaman berikutnya, satu request pada satu waktu, tanpa prefetch dan tanpa `forceRefresh`. Nekopoi melanjutkan respons Home melalui `/anime/nekopoi/latest-hentai?page={page}` karena endpoint Home-nya sendiri tidak menerima halaman. Provider tanpa pagination Home berhenti secara lokal dan tidak boleh mengulang URL halaman pertama. Respons halaman baru wajib dideduplikasi dengan identitas provider + ID.
 
-`StorageService` adalah singleton `ChangeNotifier`. Key yang dipakai: `yt_subscriptions`, `yt_watch_history` (maksimal 50), `yt_watch_later`, `yt_liked_items`, `yt_selected_provider`, `yt_search_history` (maksimal 20), `yt_adult_content_acknowledged`, timestamp limiter API, status pengakuan peringatan rate limit, path download publik, dan error validasi download per task. Identitas koleksi, Watch Later, riwayat, serta like harus merupakan kombinasi provider + ID. Like baru memakai format `provider::episodeId`; like lama tanpa prefix tetap dibaca sebagai Otakudesu agar preferensi lama aman.
+`StorageService` adalah singleton `ChangeNotifier`. Key yang dipakai mencakup schema version, koleksi, folder koleksi, riwayat (maksimal 50), Watch Later, antrean, Like beserta metadata, provider aktif, riwayat pencarian (maksimal 20), pengakuan konten dewasa/rate limit, state navigasi/route terakhir, preferensi player/download/data saver/aksesibilitas/privasi/media notification, marker OP/ED, snapshot detail, path download publik, dan error validasi per task. Identitas koleksi, Watch Later, antrean, riwayat, folder, snapshot, marker, serta like harus merupakan kombinasi provider + ID. Like baru memakai format `provider::episodeId`; like lama tanpa prefix tetap dibaca sebagai Otakudesu agar preferensi lama aman.
 
-Backup lokal memakai envelope `animetube-local-backup` versi 1 dan dapat disalin/dipulihkan melalui clipboard dari tab Anda. Restore mengganti data lokal setelah konfirmasi, memvalidasi format/versi, membatasi panjang history/search, dan tidak menyertakan credential, cache API, maupun timestamp limiter sementara.
+Backup lokal memakai envelope `animetube-local-backup` versi 1 dan dapat disalin/dipulihkan melalui clipboard atau file `.animetube-backup` dari tab Anda. File Android dibaca/ditulis melalui document picker dengan batas 8 MB. Restore mengganti data lokal setelah konfirmasi, memvalidasi format/versi, membatasi panjang history/search/folder, dan tidak menyertakan credential, cache API, snapshot detail, file download, route sementara, maupun timestamp limiter.
 
 Pada penggunaan pertama, `MainNavigationScreen` menampilkan dialog wajib tentang batas API 50 request per menit, risiko tiga peringatan sebelum ban permanen, serta tautan Telegram dan halaman kontak. Status "Saya Mengerti" disimpan agar dialog tidak berulang.
 
@@ -81,7 +221,7 @@ Pencarian lokal memeriksa Koleksi, Tonton Nanti, dan riwayat sebelum pengguna me
 
 ## Konvensi UI dan batasan
 
-- Identitas visual mengikuti [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md): background hitam kebiruan, aksen coral solid, highlight cyan/violet yang terbatas, typography Plus Jakarta Sans, surface bersih, dan poster portrait. Gradient dekoratif dilarang; gradient hanya boleh menjadi scrim gambar untuk keterbacaan. Pola navigasi boleh familiar seperti aplikasi video, tetapi jangan kembali menyalin palet maupun kartu YouTube secara literal.
+- Identitas visual mengikuti [`DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md): background hitam kebiruan, aksen coral solid, highlight cyan/violet yang terbatas, typography Plus Jakarta Sans, surface Anime Glass, dan poster portrait. `AnimeGlassSurface` memberi translucency/blur konsisten; blur nyata dibatasi pada chrome/panel penting, sedangkan list panjang memakai tint tanpa blur demi performa. Gradient dekoratif dilarang; gradient hanya boleh menjadi scrim gambar untuk keterbacaan. Pola navigasi boleh familiar seperti aplikasi video, tetapi jangan kembali menyalin palet maupun kartu YouTube secara literal.
 - Gunakan warna dari `AppTheme`, bahasa Indonesia, dan `ImageHelper.getProxiedUrl` beserta placeholder/error untuk poster. Pada Flutter Web, helper tersebut mem-proxy poster Otakudesu yang tidak mengirim header CORS.
 - Ikon launcher Android dibuat dari `assets/images/Icon.jpg`, tersedia sebagai legacy icon seluruh density serta adaptive/round icon Android 8+. Splash memakai latar dark dan logo yang sama. Jika gambar sumber berubah, regenerasi seluruh resource launcher dan splash agar hasil build konsisten.
 - Nama launcher Android adalah AnimeTube. Release signing membaca `android/key.properties` bila tersedia; file credential dan keystore wajib tetap di-ignore. Tanpa file tersebut build memakai debug signing hanya untuk pengujian/CI.

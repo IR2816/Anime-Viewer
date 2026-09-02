@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../services/anime_api_service.dart';
 import '../theme/app_theme.dart';
+import 'offline_player_screen.dart';
 
 class DownloadsScreen extends StatefulWidget {
   const DownloadsScreen({super.key});
@@ -152,6 +153,15 @@ class _DownloadsScreenState extends State<DownloadsScreen>
     _ => AppTheme.ytRed,
   };
 
+  String _formatBytes(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    final kb = bytes / 1024;
+    if (kb < 1024) return '${kb.toStringAsFixed(kb >= 100 ? 0 : 1)} KB';
+    final mb = kb / 1024;
+    if (mb < 1024) return '${mb.toStringAsFixed(mb >= 100 ? 0 : 1)} MB';
+    return '${(mb / 1024).toStringAsFixed(2)} GB';
+  }
+
   bool _isInvalidContent(TaskRecord record) =>
       _api.downloadContentError(record.task) != null;
 
@@ -290,6 +300,33 @@ class _DownloadsScreenState extends State<DownloadsScreen>
     }
   }
 
+  Future<void> _clearWatchedDownloads() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Hapus video yang sudah ditonton?'),
+        content: const Text(
+          'File offline dengan progress minimal 90% akan dihapus permanen. Riwayat tontonan tetap disimpan.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Hapus file'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await _runBulk(
+      _api.cleanupWatchedDownloads,
+      'yang sudah ditonton berhasil dihapus',
+    );
+  }
+
   Future<void> _removeRecord(TaskRecord record) async {
     try {
       if (record.status == TaskStatus.complete) {
@@ -340,6 +377,27 @@ class _DownloadsScreenState extends State<DownloadsScreen>
       }
     }
     await _load();
+  }
+
+  Future<void> _openRecord(TaskRecord record) async {
+    final publicPath = _api.downloadPublicPath(record.task);
+    final metadata = _metadata(record.task);
+    if (publicPath != null && publicPath.startsWith('content://') && mounted) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => OfflinePlayerScreen(
+            title: metadata['title']?.toString() ?? record.task.displayName,
+            fileUri: publicPath,
+          ),
+        ),
+      );
+      return;
+    }
+    await _run(
+      () => _api.openDownload(record.task),
+      'File belum dapat dibuka.',
+    );
   }
 
   String _recordStatusLabel(TaskRecord record) {
@@ -482,6 +540,14 @@ class _DownloadsScreenState extends State<DownloadsScreen>
               record.status == TaskStatus.canceled,
         )
         .length;
+    final offlineBytes = _records
+        .where(
+          (record) =>
+              record.status == TaskStatus.complete &&
+              !_isInvalidContent(record) &&
+              record.expectedFileSize > 0,
+        )
+        .fold<int>(0, (sum, record) => sum + record.expectedFileSize);
 
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
@@ -552,6 +618,27 @@ class _DownloadsScreenState extends State<DownloadsScreen>
               ),
             ],
           ),
+          if (complete > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 5),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.offline_pin_rounded,
+                    size: 15,
+                    color: Colors.greenAccent,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '$complete video offline${offlineBytes > 0 ? ' • sekitar ${_formatBytes(offlineBytes)}' : ''}',
+                    style: const TextStyle(
+                      color: AppTheme.ytTextSecondary,
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           const SizedBox(height: 10),
           SizedBox(
             height: 36,
@@ -573,7 +660,7 @@ class _DownloadsScreenState extends State<DownloadsScreen>
                       setState(() => _filter = _DownloadFilter.active),
                 ),
                 _FilterChip(
-                  label: 'Selesai',
+                  label: 'Offline',
                   count: complete,
                   selected: _filter == _DownloadFilter.complete,
                   onSelected: () =>
@@ -618,6 +705,7 @@ class _DownloadsScreenState extends State<DownloadsScreen>
             tooltip: 'Kelola daftar',
             onSelected: (value) {
               if (value == 'clear_problems') _clearProblemRecords();
+              if (value == 'clear_watched') _clearWatchedDownloads();
               if (value == 'pause_all') {
                 _runBulk(_api.pauseAllDownloads, 'berhasil dijeda');
               }
@@ -643,6 +731,14 @@ class _DownloadsScreenState extends State<DownloadsScreen>
                 ),
               ),
               PopupMenuDivider(),
+              PopupMenuItem(
+                value: 'clear_watched',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.auto_delete_outlined),
+                  title: Text('Hapus yang sudah ditonton'),
+                ),
+              ),
               PopupMenuItem(
                 value: 'clear_problems',
                 child: ListTile(
@@ -768,10 +864,7 @@ class _DownloadsScreenState extends State<DownloadsScreen>
                                 isInvalidContent: invalidContent,
                                 isPublishing: _api.isPublishingDownload(task),
                                 liveProgress: _liveProgress[task.taskId],
-                                onOpen: () => _run(
-                                  () => _api.openDownload(task),
-                                  'File belum dapat dibuka.',
-                                ),
+                                onOpen: () => _openRecord(record),
                                 onPause: () => _run(
                                   () => _api.pauseDownload(task),
                                   'Server tidak mendukung pause.',

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import 'anime_glass_surface.dart';
 
 class YtBottomNav extends StatelessWidget {
   final int currentIndex;
@@ -13,12 +14,12 @@ class YtBottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: AppTheme.ytSurface.withValues(alpha: 0.96),
-        border: const Border(
-          top: BorderSide(color: AppTheme.ytBorder, width: 0.7),
-        ),
+    return AnimeGlassSurface(
+      borderRadius: BorderRadius.zero,
+      color: AppTheme.glassChrome,
+      blurSigma: 20,
+      border: const Border(
+        top: BorderSide(color: AppTheme.ytBorder, width: 0.7),
       ),
       child: NavigationBar(
         selectedIndex: currentIndex,

@@ -1,4 +1,78 @@
 abstract final class PlayerNavigationGuard {
+  static const String playbackBridgeScript = r'''
+(() => {
+  if (window.__animeTubePlaybackBridgeInstalled) return;
+  window.__animeTubePlaybackBridgeInstalled = true;
+  const observed = new WeakSet();
+  const lastReported = new WeakMap();
+  const reportProgress = (video, force = false) => {
+    const position = Number(video.currentTime);
+    const duration = Number(video.duration);
+    if (!Number.isFinite(position) || !Number.isFinite(duration) || duration <= 0) return;
+    const now = Date.now();
+    const previous = lastReported.get(video) || 0;
+    if (!force && now - previous < 5000) return;
+    lastReported.set(video, now);
+    try {
+      AnimeTubePlayback.postMessage(JSON.stringify({
+        type: 'progress',
+        position: Math.max(0, Math.floor(position)),
+        duration: Math.max(0, Math.floor(duration))
+      }));
+    } catch (_) {}
+  };
+  const reportEnded = () => {
+    try { AnimeTubePlayback.postMessage('ended'); } catch (_) {}
+  };
+  const observe = (root = document) => {
+    const videos = [];
+    if (root instanceof HTMLVideoElement) videos.push(root);
+    if (root.querySelectorAll) videos.push(...root.querySelectorAll('video'));
+    for (const video of videos) {
+      if (observed.has(video)) continue;
+      observed.add(video);
+      video.addEventListener('timeupdate', () => reportProgress(video));
+      video.addEventListener('pause', () => reportProgress(video, true));
+      video.addEventListener('ended', () => reportProgress(video, true));
+      video.addEventListener('ended', reportEnded, { once: true });
+    }
+  };
+  document.addEventListener('ended', (event) => {
+    if (event.target instanceof HTMLVideoElement) reportEnded();
+  }, true);
+  window.addEventListener('pagehide', () => {
+    for (const video of document.querySelectorAll('video')) reportProgress(video, true);
+  });
+  observe();
+  new MutationObserver((mutations) => {
+    for (const mutation of mutations) {
+      for (const node of mutation.addedNodes) {
+        if (node.nodeType === 1) observe(node);
+      }
+    }
+  }).observe(document.documentElement, { childList: true, subtree: true });
+})();
+''';
+
+  static const String fullscreenBridgeScript = r'''
+(() => {
+  if (window.__animeTubeFullscreenBridgeInstalled) return;
+  window.__animeTubeFullscreenBridgeInstalled = true;
+  const send = (state) => {
+    try { AnimeTubeFullscreen.postMessage(state); } catch (_) {}
+  };
+  const report = () => send(
+    document.fullscreenElement || document.webkitFullscreenElement
+      ? 'enter'
+      : 'exit'
+  );
+  document.addEventListener('fullscreenchange', report, true);
+  document.addEventListener('webkitfullscreenchange', report, true);
+  document.addEventListener('webkitbeginfullscreen', () => send('enter'), true);
+  document.addEventListener('webkitendfullscreen', () => send('exit'), true);
+})();
+''';
+
   static const _blockedHostSuffixes = <String>{
     'doubleclick.net',
     'googlesyndication.com',

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'theme/app_theme.dart';
 import 'services/storage_service.dart';
 import 'services/anime_api_service.dart';
+import 'services/picture_in_picture_service.dart';
 import 'screens/main_navigation_screen.dart';
 
 void main() {
@@ -30,6 +31,12 @@ void main() {
 
       // Initialize Local Storage
       await StorageService().init();
+      await PictureInPictureService().configure(
+        StorageService().getPictureInPictureEnabled(),
+      );
+      await PictureInPictureService().setPrivacyShield(
+        StorageService().getPrivacyShieldEnabled(),
+      );
       try {
         await AnimeApiService().initializeDownloads();
       } catch (_) {
@@ -106,13 +113,34 @@ class AnimeTubeApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'AnimeTube',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.darkTheme,
-      darkTheme: AppTheme.darkTheme,
-      themeMode: ThemeMode.dark,
-      home: const MainNavigationScreen(),
+    return AnimatedBuilder(
+      animation: StorageService(),
+      builder: (context, _) {
+        final storage = StorageService();
+        final imageCache = PaintingBinding.instance.imageCache;
+        imageCache.maximumSize = storage.getDataSaverEnabled() ? 80 : 200;
+        imageCache.maximumSizeBytes = storage.getDataSaverEnabled()
+            ? 40 << 20
+            : 100 << 20;
+        return MaterialApp(
+          title: 'AnimeTube',
+          restorationScopeId: 'animetube_app',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.darkTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: ThemeMode.dark,
+          builder: (context, child) {
+            final media = MediaQuery.of(context);
+            return MediaQuery(
+              data: media.copyWith(
+                textScaler: TextScaler.linear(storage.getTextScale()),
+              ),
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
+          home: const MainNavigationScreen(),
+        );
+      },
     );
   }
 }

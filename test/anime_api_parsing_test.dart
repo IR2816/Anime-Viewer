@@ -389,6 +389,51 @@ void main() {
       expect(result.single.animeId, 'seri-uji-episode-6-subtitle-indonesia');
     });
 
+    test('kategori browse provider membentuk endpoint tanpa prefetch', () {
+      final nekopoi = AnimeProviders.browseCategoriesFor('nekopoi');
+      final jav = nekopoi.firstWhere((item) => item.id == 'latest_jav');
+      final threeDimensional = nekopoi.firstWhere(
+        (item) => item.id == '3d_hentai',
+      );
+      final series = nekopoi.firstWhere((item) => item.id == 'series');
+
+      expect(jav.path(page: 3), '/anime/nekopoi/latest-jav?page=3');
+      expect(jav.supportsPagination, isTrue);
+      expect(
+        threeDimensional.path(page: 9),
+        '/anime/nekopoi/category/3d-hentai',
+      );
+      expect(threeDimensional.supportsPagination, isFalse);
+      expect(series.path(page: 4), '/anime/nekopoi/hentai-list');
+      expect(series.supportsPagination, isFalse);
+    });
+
+    test('kategori JAV Nekopoi menandai video standalone secara langsung', () {
+      final result = service.parseProviderAnimeList(
+        {
+          'data': [
+            {'title': 'Video JAV Uji', 'slug': 'video-jav-standalone'},
+          ],
+        },
+        provider: 'nekopoi',
+        sectionLabel: 'latest_jav',
+      );
+
+      expect(result.single.directEpisodeId, 'video-jav-standalone');
+      expect(result.single.provider, 'nekopoi');
+
+      final threeDimensional = service.parseProviderAnimeList(
+        {
+          'data': [
+            {'title': 'Video 3D Uji', 'slug': 'video-3d-standalone'},
+          ],
+        },
+        provider: 'nekopoi',
+        sectionLabel: '3d_hentai',
+      );
+      expect(threeDimensional.single.directEpisodeId, 'video-3d-standalone');
+    });
+
     test('detail dan download Nekopoi dinormalisasi secara terpisah', () {
       final detail = service.parseGenericDetailResponse(
         {

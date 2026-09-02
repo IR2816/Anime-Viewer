@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -6,6 +8,7 @@ import '../models/anime_model.dart';
 import '../theme/app_theme.dart';
 import '../services/anime_api_service.dart';
 import '../services/storage_service.dart';
+import '../services/picture_in_picture_service.dart';
 import '../widgets/video_player_embed.dart';
 import '../widgets/anime_video_card.dart';
 import 'anime_detail_screen.dart';
@@ -33,9 +36,10 @@ class WatchScreen extends StatefulWidget {
   State<WatchScreen> createState() => _WatchScreenState();
 }
 
-class _WatchScreenState extends State<WatchScreen> {
+class _WatchScreenState extends State<WatchScreen> with WidgetsBindingObserver {
   final _apiService = AnimeApiService();
   final _storage = StorageService();
+  final _pictureInPicture = PictureInPictureService();
 
   bool _isLoading = true;
   String? _errorMessage;
@@ -49,18 +53,37 @@ class _WatchScreenState extends State<WatchScreen> {
   Duration _lastPlaybackPosition = Duration.zero;
   Duration _lastPlaybackDuration = Duration.zero;
   DateTime? _lastProgressSavedAt;
+  Future<void> _progressSaveChain = Future<void>.value();
   WatchHistoryItem? _initialHistory;
   final Set<String> _failedServers = {};
   bool _recoveringPlayer = false;
+  bool _autoDeleteTriggered = false;
+  Timer? _sleepTimer;
+  DateTime? _sleepTimerEndsAt;
+  bool _sleepAfterEpisode = false;
+  int _pauseSignal = 0;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _storage.saveLastContentRoute({
+      'type': 'watch',
+      'episodeId': widget.episodeSlug,
+      'animeId': widget.animeSlug,
+      'title': widget.animeTitle,
+      'poster': widget.poster,
+      'provider': widget.provider,
+    });
+    _pictureInPicture.registerPlayer();
     for (final item in _storage.getHistory()) {
       if (item.episodeId == widget.episodeSlug &&
           item.provider == widget.provider) {
         _initialHistory = item;
-        if (!item.isCompleted) {
+        if (item.isCompleted && item.totalDurationSeconds > 0) {
+          _lastPlaybackPosition = Duration(seconds: item.totalDurationSeconds);
+          _lastPlaybackDuration = Duration(seconds: item.totalDurationSeconds);
+        } else if (!item.isCompleted) {
           _lastPlaybackPosition = Duration(
             seconds: item.watchedDurationSeconds,
           );
@@ -72,18 +95,79 @@ class _WatchScreenState extends State<WatchScreen> {
     _loadEpisodeData(widget.episodeSlug);
   }
 
-  Duration get _resumePosition {
+  Duration get _smartResumePosition {
     final history = _initialHistory;
     if (history == null || history.isCompleted) return Duration.zero;
-    return Duration(seconds: history.watchedDurationSeconds);
+    final watched = history.watchedDurationSeconds;
+    final total = history.totalDurationSeconds;
+    if (watched < 30) return Duration.zero;
+    if (total > 0 && total - watched <= 120) return Duration.zero;
+    return Duration(seconds: watched);
   }
 
-  String get _resumeLabel {
-    final duration = _resumePosition;
-    final hours = duration.inHours;
-    final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final seconds = duration.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return hours > 0 ? '$hours:$minutes:$seconds' : '$minutes:$seconds';
+  String get _sleepTimerLabel {
+    if (_sleepAfterEpisode) return 'Akhir Episode';
+    final endsAt = _sleepTimerEndsAt;
+    if (endsAt == null) return 'Sleep Timer';
+    final minutes = endsAt.difference(DateTime.now()).inMinutes + 1;
+    return 'Tidur ${minutes.clamp(1, 99)}m';
+  }
+
+  Future<void> _showSleepTimerSheet() async {
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(
+              leading: Icon(Icons.bedtime_outlined),
+              title: Text('Sleep timer'),
+              subtitle: Text('Timer hanya berlaku pada layar tonton ini.'),
+            ),
+            for (final option in const [
+              ('15', '15 menit'),
+              ('30', '30 menit'),
+              ('60', '60 menit'),
+              ('episode', 'Setelah episode selesai'),
+              ('off', 'Matikan timer'),
+            ])
+              ListTile(
+                leading: Icon(
+                  option.$1 == 'off'
+                      ? Icons.timer_off_outlined
+                      : Icons.timer_outlined,
+                ),
+                title: Text(option.$2),
+                onTap: () => Navigator.pop(sheetContext, option.$1),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (selected == null || !mounted) return;
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepTimerEndsAt = null;
+    _sleepAfterEpisode = selected == 'episode';
+    final minutes = int.tryParse(selected);
+    if (minutes != null) {
+      final duration = Duration(minutes: minutes);
+      _sleepTimerEndsAt = DateTime.now().add(duration);
+      _sleepTimer = Timer(duration, () {
+        if (!mounted) return;
+        setState(() {
+          _pauseSignal++;
+          _sleepTimerEndsAt = null;
+          _sleepTimer = null;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Sleep timer menjeda video.')),
+        );
+      });
+    }
+    setState(() {});
   }
 
   Future<void> _loadEpisodeData(String slug) async {
@@ -104,15 +188,33 @@ class _WatchScreenState extends State<WatchScreen> {
       final choices = _serverChoices(stream);
       if (choices.isNotEmpty) {
         final preferred = _storage.getPreferredServer(widget.provider);
+        var preferredQuality = _storage.getPreferredQuality();
+        if (_storage.getDataSaverEnabled() && preferredQuality == 'auto') {
+          final ranked = [...choices]
+            ..sort((a, b) => _qualityRank(a.$1).compareTo(_qualityRank(b.$1)));
+          preferredQuality = ranked.first.$1;
+        }
+        bool qualityMatches(String title) =>
+            preferredQuality == 'auto' ||
+            title.toLowerCase().contains(preferredQuality.toLowerCase());
         final selected = choices.firstWhere(
-          (choice) => choice.$2.title == preferred,
-          orElse: () => choices.first,
+          (choice) => choice.$2.title == preferred && qualityMatches(choice.$1),
+          orElse: () => choices.firstWhere(
+            (choice) => qualityMatches(choice.$1),
+            orElse: () => choices.firstWhere(
+              (choice) => choice.$2.title == preferred,
+              orElse: () => choices.first,
+            ),
+          ),
         );
         _currentQuality = selected.$1;
         _currentServerName = selected.$2.title;
         if (selected.$2.directUrl?.isNotEmpty == true) {
           _currentStreamUrl = selected.$2.directUrl;
-        } else if (selected.$2.serverId.isNotEmpty && preferred != null) {
+        } else if (selected.$2.serverId.isNotEmpty &&
+            (preferred != null ||
+                preferredQuality != 'auto' ||
+                _currentStreamUrl == null)) {
           final resolved = await _apiService.getServerStreamUrl(
             selected.$2.serverId,
             provider: widget.provider,
@@ -123,7 +225,7 @@ class _WatchScreenState extends State<WatchScreen> {
 
       // Record locally without an additional API request. Progress is updated
       // by the native player while the episode is playing.
-      if (_initialHistory == null) _saveWatchProgress();
+      if (_initialHistory == null) await _saveWatchProgress();
 
       // Load anime detail in background for synopsis & recommendations
       if (widget.animeSlug != null && widget.animeSlug!.isNotEmpty) {
@@ -139,6 +241,11 @@ class _WatchScreenState extends State<WatchScreen> {
         });
       }
     }
+  }
+
+  int _qualityRank(String title) {
+    final match = RegExp(r'(\d{3,4})').firstMatch(title);
+    return int.tryParse(match?.group(1) ?? '') ?? 10000;
   }
 
   Future<void> _loadAnimeDetail(String slug) async {
@@ -257,15 +364,163 @@ class _WatchScreenState extends State<WatchScreen> {
     );
   }
 
-  void _onPlaybackCompleted() {
-    _saveWatchProgress(
+  Future<void> _onPlaybackCompleted() async {
+    await _saveWatchProgress(
       position: _lastPlaybackDuration,
       duration: _lastPlaybackDuration,
     );
-    final next = _nextEpisode;
-    if (_storage.getAutoplayNext() && next != null && mounted) {
-      _openEpisode(next);
+    await _storage.removeFromPlaybackQueue(
+      widget.episodeSlug,
+      provider: widget.provider,
+    );
+    if (mounted) setState(() {});
+    if (_sleepAfterEpisode) {
+      _sleepAfterEpisode = false;
+      if (mounted) {
+        setState(() => _pauseSignal++);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Sleep timer menghentikan autoplay berikutnya.'),
+          ),
+        );
+      }
+      return;
     }
+    if (!mounted || !_storage.getAutoplayNext()) return;
+    final next = _nextEpisode;
+    if (next != null) {
+      final shouldContinue = await _confirmNextPlayback(next.title);
+      if (!mounted || !shouldContinue) return;
+      _openEpisode(next);
+      return;
+    }
+    final queue = _storage.getPlaybackQueue();
+    if (queue.isNotEmpty) {
+      final queued = queue.first;
+      final shouldContinue = await _confirmNextPlayback(queued.title);
+      if (!mounted || !shouldContinue) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => WatchScreen(
+            episodeSlug: queued.directEpisodeId!,
+            animeTitle: queued.title,
+            poster: queued.poster,
+            animeSlug: queued.animeId,
+            provider: queued.provider,
+          ),
+        ),
+      );
+      return;
+    }
+  }
+
+  Future<bool> _confirmNextPlayback(String title) async {
+    final seconds = _storage.getNextEpisodeCountdown();
+    if (seconds <= 0) return true;
+    return await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => _NextEpisodeCountdownDialog(
+            title: title,
+            initialSeconds: seconds,
+          ),
+        ) ??
+        false;
+  }
+
+  Future<void> _showSkipMarkerSheet() async {
+    final markers = _storage.getPlaybackMarkers(widget.provider, _seriesId);
+    final intro = markers['introEnd'];
+    final outro = markers['outroStart'];
+    final current = _lastPlaybackPosition.inSeconds;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(
+              leading: Icon(Icons.content_cut_rounded),
+              title: Text('Skip opening & ending lokal'),
+              subtitle: Text(
+                'Marker berlaku untuk seri ini dan tidak memakai API.',
+              ),
+            ),
+            ListTile(
+              enabled: current > 0,
+              leading: const Icon(Icons.fast_forward_rounded),
+              title: Text(
+                intro == null
+                    ? 'Set akhir opening di posisi sekarang'
+                    : 'Opening dilewati sampai ${_formatMarker(intro)}',
+              ),
+              subtitle: Text('Posisi sekarang ${_formatMarker(current)}'),
+              onTap: current <= 0
+                  ? null
+                  : () async {
+                      await _storage.savePlaybackMarkers(
+                        widget.provider,
+                        _seriesId,
+                        introEnd: current,
+                        outroStart: outro,
+                      );
+                      if (sheetContext.mounted) Navigator.pop(sheetContext);
+                      if (mounted) setState(() {});
+                    },
+            ),
+            ListTile(
+              enabled: current > 0,
+              leading: const Icon(Icons.skip_next_rounded),
+              title: Text(
+                outro == null
+                    ? 'Set awal ending di posisi sekarang'
+                    : 'Ending dimulai ${_formatMarker(outro)}',
+              ),
+              subtitle: const Text(
+                'Saat marker tercapai, lanjut ke episode berikutnya.',
+              ),
+              onTap: current <= 0
+                  ? null
+                  : () async {
+                      await _storage.savePlaybackMarkers(
+                        widget.provider,
+                        _seriesId,
+                        introEnd: intro,
+                        outroStart: current,
+                      );
+                      if (sheetContext.mounted) Navigator.pop(sheetContext);
+                      if (mounted) setState(() {});
+                    },
+            ),
+            if (intro != null || outro != null)
+              ListTile(
+                leading: const Icon(Icons.delete_outline_rounded),
+                title: const Text('Hapus semua marker seri'),
+                onTap: () async {
+                  await _storage.savePlaybackMarkers(
+                    widget.provider,
+                    _seriesId,
+                  );
+                  if (sheetContext.mounted) Navigator.pop(sheetContext);
+                  if (mounted) setState(() {});
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _formatMarker(int seconds) {
+    final duration = Duration(seconds: seconds);
+    final minutes = duration.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final remainder = duration.inSeconds
+        .remainder(60)
+        .toString()
+        .padLeft(2, '0');
+    return '${duration.inHours > 0 ? '${duration.inHours}:' : ''}$minutes:$remainder';
   }
 
   void _onPlaybackProgress(Duration position, Duration duration) {
@@ -280,42 +535,90 @@ class _WatchScreenState extends State<WatchScreen> {
       return;
     }
     _lastProgressSavedAt = now;
-    _saveWatchProgress(position: position, duration: duration);
+    unawaited(_saveWatchProgress(position: position, duration: duration));
   }
 
-  void _saveWatchProgress({
+  Future<void> _saveWatchProgress({
     Duration position = Duration.zero,
     Duration duration = Duration.zero,
   }) {
     final totalSeconds = duration.inSeconds;
-    final watchedSeconds = position.inSeconds.clamp(0, totalSeconds).toInt();
-    final progress = totalSeconds > 0
-        ? (watchedSeconds / totalSeconds).clamp(0.0, 1.0).toDouble()
-        : 0.0;
+    final previous = _initialHistory;
+    final rawWatchedSeconds = totalSeconds > 0
+        ? position.inSeconds.clamp(0, totalSeconds).toInt()
+        : previous?.watchedDurationSeconds ?? 0;
+    final rawProgress = totalSeconds > 0
+        ? (rawWatchedSeconds / totalSeconds).clamp(0.0, 1.0).toDouble()
+        : previous?.progress ?? 0.0;
+    final closeToEnding =
+        totalSeconds > 0 &&
+        rawProgress >= 0.75 &&
+        totalSeconds - rawWatchedSeconds <= 120;
+    final progress = closeToEnding ? 1.0 : rawProgress;
+    final watchedSeconds = closeToEnding ? totalSeconds : rawWatchedSeconds;
+    final savedTotalSeconds = totalSeconds > 0
+        ? totalSeconds
+        : previous?.totalDurationSeconds ?? 0;
 
-    _storage.saveHistory(
-      WatchHistoryItem(
-        animeId:
-            widget.animeSlug ?? _animeDetail?.animeId ?? widget.episodeSlug,
-        episodeId: widget.episodeSlug,
-        animeTitle: widget.animeTitle,
-        episodeTitle: _streamData?.title ?? widget.animeTitle,
-        poster: widget.poster,
-        watchedTimestamp: DateTime.now().millisecondsSinceEpoch,
-        progress: progress,
-        watchedDurationSeconds: watchedSeconds,
-        totalDurationSeconds: totalSeconds,
-        provider: widget.provider,
-      ),
+    final item = WatchHistoryItem(
+      animeId: widget.animeSlug ?? _animeDetail?.animeId ?? widget.episodeSlug,
+      episodeId: widget.episodeSlug,
+      animeTitle: widget.animeTitle,
+      episodeTitle: _streamData?.title ?? widget.animeTitle,
+      poster: widget.poster,
+      watchedTimestamp: DateTime.now().millisecondsSinceEpoch,
+      progress: progress,
+      watchedDurationSeconds: watchedSeconds,
+      totalDurationSeconds: savedTotalSeconds,
+      provider: widget.provider,
     );
+
+    // Serialisasi write mencegah progress lama selesai ditulis setelah progress
+    // yang lebih baru ketika lifecycle dan callback player terjadi berdekatan.
+    final operation = _progressSaveChain.then((_) async {
+      await _storage.saveHistory(item);
+      if (progress >= 0.9 &&
+          !_autoDeleteTriggered &&
+          _storage.getAutoDeleteWatchedDownloads()) {
+        _autoDeleteTriggered = true;
+        unawaited(
+          _apiService.deleteWatchedDownloads(
+            provider: widget.provider,
+            episodeId: widget.episodeSlug,
+          ),
+        );
+      }
+    });
+    _progressSaveChain = operation.catchError((_) {});
+    return _progressSaveChain;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      unawaited(
+        _saveWatchProgress(
+          position: _lastPlaybackPosition,
+          duration: _lastPlaybackDuration,
+        ),
+      );
+    }
   }
 
   @override
   void dispose() {
-    _saveWatchProgress(
-      position: _lastPlaybackPosition,
-      duration: _lastPlaybackDuration,
+    WidgetsBinding.instance.removeObserver(this);
+    _sleepTimer?.cancel();
+    unawaited(
+      _saveWatchProgress(
+        position: _lastPlaybackPosition,
+        duration: _lastPlaybackDuration,
+      ),
     );
+    _pictureInPicture.unregisterPlayer();
     super.dispose();
   }
 
@@ -819,6 +1122,13 @@ class _WatchScreenState extends State<WatchScreen> {
         : streamEpisodes;
   }
 
+  EpisodeItem? get _currentEpisode {
+    for (final episode in _availableEpisodes) {
+      if (episode.episodeId == widget.episodeSlug) return episode;
+    }
+    return null;
+  }
+
   String get _seriesId =>
       widget.animeSlug ?? _animeDetail?.animeId ?? widget.episodeSlug;
 
@@ -844,6 +1154,27 @@ class _WatchScreenState extends State<WatchScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildStatusIconBadge(IconData icon, Color color, String tooltip) {
+    return Tooltip(
+      message: tooltip,
+      child: Semantics(
+        label: tooltip,
+        child: Container(
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.12),
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: color.withValues(alpha: 0.42),
+              width: 0.7,
+            ),
+          ),
+          child: Icon(icon, size: 14, color: color),
+        ),
       ),
     );
   }
@@ -879,6 +1210,18 @@ class _WatchScreenState extends State<WatchScreen> {
       _seriesId,
       provider: widget.provider,
     );
+    final currentHistory = _storage.getHistory().where(
+      (item) =>
+          item.provider == widget.provider &&
+          item.episodeId == widget.episodeSlug,
+    );
+    final isCompleted =
+        currentHistory.isNotEmpty && currentHistory.first.isCompleted;
+    final isInProgress = currentHistory.isNotEmpty && !isCompleted;
+    final playbackMarkers = _storage.getPlaybackMarkers(
+      widget.provider,
+      _seriesId,
+    );
 
     return Scaffold(
       backgroundColor: AppTheme.ytBackground,
@@ -889,6 +1232,7 @@ class _WatchScreenState extends State<WatchScreen> {
             VideoPlayerEmbed(
               streamUrl: _currentStreamUrl,
               poster: widget.poster,
+              mediaTitle: _streamData?.title ?? widget.animeTitle,
               qualities: _streamData?.qualities ?? [],
               currentServerName: _currentServerName,
               currentQualityName: _currentQuality,
@@ -896,7 +1240,14 @@ class _WatchScreenState extends State<WatchScreen> {
               onPlaybackProgress: _onPlaybackProgress,
               onPlaybackCompleted: _onPlaybackCompleted,
               onPlaybackError: _recoverPlayer,
-              initialPosition: _lastPlaybackPosition,
+              initialPosition: _smartResumePosition,
+              pauseSignal: _pauseSignal,
+              introEnd: playbackMarkers['introEnd'] == null
+                  ? null
+                  : Duration(seconds: playbackMarkers['introEnd']!),
+              outroStart: playbackMarkers['outroStart'] == null
+                  ? null
+                  : Duration(seconds: playbackMarkers['outroStart']!),
             ),
 
             // Scrollable Content under Player
@@ -959,6 +1310,18 @@ class _WatchScreenState extends State<WatchScreen> {
                                 'STANDALONE',
                                 Colors.purpleAccent,
                               ),
+                            if (_currentEpisode?.eps != null)
+                              _buildMetaBadge(
+                                Icons.numbers_rounded,
+                                'EP ${_currentEpisode!.eps}',
+                                AppTheme.brandGold,
+                              ),
+                            if (_animeDetail?.type?.isNotEmpty == true)
+                              _buildMetaBadge(
+                                Icons.category_outlined,
+                                _animeDetail!.type!,
+                                AppTheme.brandPurple,
+                              ),
                             if (_currentQuality != null)
                               _buildMetaBadge(
                                 Icons.high_quality,
@@ -971,11 +1334,38 @@ class _WatchScreenState extends State<WatchScreen> {
                                 _currentServerName!,
                                 Colors.greenAccent,
                               ),
-                            if (_resumePosition > Duration.zero)
+                            if (isCompleted)
                               _buildMetaBadge(
-                                Icons.play_arrow_rounded,
-                                'Lanjut $_resumeLabel',
+                                Icons.check_circle_rounded,
+                                'SUDAH DITONTON',
+                                Colors.greenAccent,
+                              )
+                            else if (isInProgress)
+                              _buildStatusIconBadge(
+                                Icons.schedule_rounded,
                                 Colors.orangeAccent,
+                                'Belum selesai ditonton',
+                              ),
+                            if (isInWatchLater)
+                              _buildMetaBadge(
+                                Icons.bookmark_rounded,
+                                'TERSIMPAN',
+                                AppTheme.brandGold,
+                              ),
+                            if (isLiked)
+                              _buildMetaBadge(
+                                Icons.thumb_up_rounded,
+                                'DISUKAI',
+                                AppTheme.brandPurple,
+                              ),
+                            for (final genre in {
+                              ...?_animeDetail?.genres,
+                              ...?_streamData?.genres,
+                            }.take(3))
+                              _buildMetaBadge(
+                                Icons.tag_rounded,
+                                genre,
+                                AppTheme.brandCyan,
                               ),
                           ],
                         ),
@@ -1118,6 +1508,58 @@ class _WatchScreenState extends State<WatchScreen> {
                               ),
                               const SizedBox(width: 8),
 
+                              _buildActionPill(
+                                icon: Icons.picture_in_picture_alt_rounded,
+                                label: 'Mini Player',
+                                isActive: _storage.getPictureInPictureEnabled(),
+                                onTap: () async {
+                                  final messenger = ScaffoldMessenger.of(
+                                    context,
+                                  );
+                                  if (!_storage.getPictureInPictureEnabled()) {
+                                    messenger.showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Aktifkan Picture-in-Picture dari tab Anda.',
+                                        ),
+                                      ),
+                                    );
+                                    return;
+                                  }
+                                  final entered = await _pictureInPicture
+                                      .enterNow();
+                                  if (!entered && context.mounted) {
+                                    messenger.showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Perangkat belum mengizinkan mode Picture-in-Picture.',
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                },
+                              ),
+                              const SizedBox(width: 8),
+
+                              _buildActionPill(
+                                icon: Icons.content_cut_rounded,
+                                label: 'Skip OP/ED',
+                                isActive: playbackMarkers.isNotEmpty,
+                                onTap: _showSkipMarkerSheet,
+                              ),
+                              const SizedBox(width: 8),
+
+                              _buildActionPill(
+                                icon: _sleepTimer != null || _sleepAfterEpisode
+                                    ? Icons.bedtime_rounded
+                                    : Icons.bedtime_outlined,
+                                label: _sleepTimerLabel,
+                                isActive:
+                                    _sleepTimer != null || _sleepAfterEpisode,
+                                onTap: _showSleepTimerSheet,
+                              ),
+                              const SizedBox(width: 8),
+
                               // Watchlist Pill
                               _buildActionPill(
                                 icon: isInWatchLater
@@ -1147,6 +1589,53 @@ class _WatchScreenState extends State<WatchScreen> {
                                         isNowSaved
                                             ? 'Ditambahkan ke Tonton Nanti'
                                             : 'Dihapus dari Tonton Nanti',
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                              const SizedBox(width: 8),
+
+                              _buildActionPill(
+                                icon:
+                                    _storage.isInPlaybackQueue(
+                                      widget.episodeSlug,
+                                      provider: widget.provider,
+                                    )
+                                    ? Icons.playlist_add_check_rounded
+                                    : Icons.queue_play_next_rounded,
+                                label:
+                                    _storage.isInPlaybackQueue(
+                                      widget.episodeSlug,
+                                      provider: widget.provider,
+                                    )
+                                    ? 'Di Antrean'
+                                    : 'Antrekan',
+                                isActive: _storage.isInPlaybackQueue(
+                                  widget.episodeSlug,
+                                  provider: widget.provider,
+                                ),
+                                onTap: () async {
+                                  final added = await _storage
+                                      .togglePlaybackQueue(
+                                        AnimeItem(
+                                          title:
+                                              _animeDetail?.title ??
+                                              widget.animeTitle,
+                                          poster: widget.poster,
+                                          animeId: _seriesId,
+                                          directEpisodeId: widget.episodeSlug,
+                                          provider: widget.provider,
+                                        ),
+                                      );
+                                  if (!context.mounted) return;
+                                  setState(() {});
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        added
+                                            ? 'Episode ditambahkan ke antrean Putar Berikutnya'
+                                            : 'Episode dihapus dari antrean',
                                       ),
                                     ),
                                   );
@@ -1485,14 +1974,19 @@ class _WatchScreenState extends State<WatchScreen> {
                                         child: Row(
                                           children: [
                                             if (history != null) ...[
-                                              Icon(
-                                                history.isCompleted
-                                                    ? Icons.check_circle
-                                                    : Icons.timelapse,
-                                                size: 13,
-                                                color: history.isCompleted
-                                                    ? Colors.greenAccent
-                                                    : AppTheme.ytRed,
+                                              Tooltip(
+                                                message: history.isCompleted
+                                                    ? 'Sudah ditonton'
+                                                    : 'Belum selesai ditonton',
+                                                child: Icon(
+                                                  history.isCompleted
+                                                      ? Icons.check_circle
+                                                      : Icons.schedule_rounded,
+                                                  size: 13,
+                                                  color: history.isCompleted
+                                                      ? Colors.greenAccent
+                                                      : Colors.orangeAccent,
+                                                ),
                                               ),
                                               const SizedBox(width: 5),
                                             ],
@@ -1611,6 +2105,72 @@ class _WatchScreenState extends State<WatchScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _NextEpisodeCountdownDialog extends StatefulWidget {
+  final String title;
+  final int initialSeconds;
+
+  const _NextEpisodeCountdownDialog({
+    required this.title,
+    required this.initialSeconds,
+  });
+
+  @override
+  State<_NextEpisodeCountdownDialog> createState() =>
+      _NextEpisodeCountdownDialogState();
+}
+
+class _NextEpisodeCountdownDialogState
+    extends State<_NextEpisodeCountdownDialog> {
+  Timer? _timer;
+  late int _seconds;
+
+  @override
+  void initState() {
+    super.initState();
+    _seconds = widget.initialSeconds;
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      if (_seconds <= 1) {
+        _timer?.cancel();
+        Navigator.pop(context, true);
+      } else {
+        setState(() => _seconds--);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      icon: const Icon(Icons.skip_next_rounded, color: AppTheme.ytRed),
+      title: Text('Episode berikutnya dalam $_seconds detik'),
+      content: Text(
+        widget.title,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        textAlign: TextAlign.center,
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Batalkan'),
+        ),
+        FilledButton.icon(
+          onPressed: () => Navigator.pop(context, true),
+          icon: const Icon(Icons.play_arrow_rounded),
+          label: const Text('Putar sekarang'),
+        ),
+      ],
     );
   }
 }

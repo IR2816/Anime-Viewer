@@ -265,6 +265,7 @@ class AnimeApiService extends ChangeNotifier {
         _downloadUpdatesController.addError(error, stack);
       },
     );
+    await _applyDownloadPolicy();
     FileDownloader().configureNotificationForGroup(
       downloadGroup,
       running: const TaskNotification(
@@ -311,6 +312,20 @@ class AnimeApiService extends ChangeNotifier {
       rethrow;
     }
   }
+
+  Future<void> _applyDownloadPolicy() async {
+    if (kIsWeb) return;
+    final concurrent = _storage.getDownloadConcurrency();
+    await FileDownloader().configure(
+      globalConfig: [
+        (Config.holdingQueue, (concurrent, 1, concurrent)),
+        (Config.checkAvailableSpace, _storage.getMinimumFreeSpaceMb()),
+      ],
+    );
+  }
+
+  /// Re-applies local queue and storage limits without touching the anime API.
+  Future<void> configureDownloadPolicy() => _applyDownloadPolicy();
 
   Future<void> _handleCompletedDownload(TaskStatusUpdate update) async {
     final task = update.task;
@@ -435,6 +450,7 @@ class AnimeApiService extends ChangeNotifier {
     }
     try {
       await initializeDownloads();
+      await _applyDownloadPolicy();
       final existingRecords = await FileDownloader().database.allRecords(
         group: downloadGroup,
       );
@@ -503,7 +519,8 @@ class AnimeApiService extends ChangeNotifier {
         group: downloadGroup,
         updates: Updates.statusAndProgress,
         allowPause: true,
-        retries: 2,
+        requiresWiFi: _storage.getWifiOnlyDownloads(),
+        retries: _storage.getDownloadRetries(),
         displayName: title,
         metaData: json.encode({
           'title': title,
@@ -642,29 +659,92 @@ class AnimeApiService extends ChangeNotifier {
     return deleted;
   }
 
+  Future<int> deleteWatchedDownloads({
+    required String provider,
+    required String episodeId,
+  }) async {
+    if (kIsWeb || !_storage.getAutoDeleteWatchedDownloads()) return 0;
+    final records = await getDownloadRecords();
+    var removed = 0;
+    for (final record in records) {
+      if (record.status != TaskStatus.complete) continue;
+      try {
+        final metadata = Map<String, dynamic>.from(
+          json.decode(record.task.metaData) as Map,
+        );
+        if (metadata['provider']?.toString() == provider &&
+            metadata['episodeId']?.toString() == episodeId &&
+            await deleteDownloadedFile(record.task)) {
+          removed++;
+        }
+      } catch (_) {
+        // Metadata lama/rusak dilewati agar file lain tetap aman.
+      }
+    }
+    return removed;
+  }
+
+  Future<int> cleanupWatchedDownloads() async {
+    if (kIsWeb) return 0;
+    final watchedKeys = _storage
+        .getHistory()
+        .where((item) => item.isCompleted)
+        .map((item) => '${item.provider}::${item.episodeId}')
+        .toSet();
+    if (watchedKeys.isEmpty) return 0;
+    final records = await getDownloadRecords();
+    var removed = 0;
+    for (final record in records) {
+      if (record.status != TaskStatus.complete) continue;
+      try {
+        final metadata = Map<String, dynamic>.from(
+          json.decode(record.task.metaData) as Map,
+        );
+        final key =
+            '${metadata['provider'] ?? ''}::${metadata['episodeId'] ?? ''}';
+        if (watchedKeys.contains(key) &&
+            await deleteDownloadedFile(record.task)) {
+          removed++;
+        }
+      } catch (_) {
+        // Entry lama yang tidak punya metadata provider/episode dilewati.
+      }
+    }
+    return removed;
+  }
+
   Future<AnimeDetail> getDetailForProvider(
     String animeId, {
     required String provider,
     bool forceRefresh = false,
-  }) {
-    switch (provider) {
-      case 'samehadaku':
-        return getSamehadakuDetail(animeId, forceRefresh: forceRefresh);
-      case 'donghua':
-        return getDonghuaDetail(animeId, forceRefresh: forceRefresh);
-      default:
-        if (provider == 'otakudesu') {
-          return getAnimeDetail(
-            animeId,
-            provider: provider,
-            forceRefresh: forceRefresh,
-          );
-        }
-        return _getGenericProviderDetail(
+  }) async {
+    try {
+      final detail = switch (provider) {
+        'samehadaku' => await getSamehadakuDetail(
+          animeId,
+          forceRefresh: forceRefresh,
+        ),
+        'donghua' => await getDonghuaDetail(
+          animeId,
+          forceRefresh: forceRefresh,
+        ),
+        'otakudesu' => await getAnimeDetail(
           animeId,
           provider: provider,
           forceRefresh: forceRefresh,
-        );
+        ),
+        _ => await _getGenericProviderDetail(
+          animeId,
+          provider: provider,
+          forceRefresh: forceRefresh,
+        ),
+      };
+      await _storage.saveDetailSnapshot(detail);
+      return detail;
+    } catch (_) {
+      final snapshot = _storage.getDetailSnapshot(provider, animeId);
+      if (snapshot != null && !forceRefresh) return snapshot;
+      rethrow;
     }
   }
 
@@ -857,6 +937,7 @@ class AnimeApiService extends ChangeNotifier {
   List<AnimeItem> parseProviderAnimeList(
     dynamic json, {
     required String provider,
+    String? sectionLabel,
   }) {
     final result = <AnimeItem>[];
     final seen = <String>{};
@@ -872,7 +953,11 @@ class AnimeApiService extends ChangeNotifier {
             continue;
           }
           final item = AnimeItem.fromJson(
-            _normalizeProviderAnimeMap(provider, itemMap),
+            _normalizeProviderAnimeMap(
+              provider,
+              itemMap,
+              sectionLabel: sectionLabel,
+            ),
             provider: provider,
           );
           if (item.animeId.isEmpty) continue;
@@ -1165,6 +1250,8 @@ class AnimeApiService extends ChangeNotifier {
           label.contains('latest_episode') ||
           label.contains('latest_hentai') ||
           label.contains('latest_jav') ||
+          label.contains('3d_hentai') ||
+          label.contains('jav_cosplay') ||
           RegExp(r'-episode-\d+', caseSensitive: false).hasMatch(originalSlug);
       if (isEpisodeItem && originalSlug.isNotEmpty) {
         normalized['directEpisodeId'] = originalSlug;
@@ -1744,6 +1831,31 @@ class AnimeApiService extends ChangeNotifier {
     }
     final json = await _fetchJson(path);
     return parseProviderAnimeList(json, provider: provider);
+  }
+
+  Future<List<AnimeItem>> getBrowseCategoryForProvider(
+    AnimeBrowseCategory category, {
+    required String provider,
+    int page = 1,
+    bool forceRefresh = false,
+  }) async {
+    _selectableProvider(provider);
+    final configured = AnimeProviders.browseCategoriesFor(provider).any(
+      (item) =>
+          item.id == category.id && item.pathTemplate == category.pathTemplate,
+    );
+    if (!configured) {
+      throw const AnimeApiException('Kategori provider tidak dikenali.');
+    }
+    final json = await _fetchJson(
+      category.path(page: page),
+      forceRefresh: forceRefresh,
+    );
+    return parseProviderAnimeList(
+      json,
+      provider: provider,
+      sectionLabel: category.id,
+    );
   }
 
   // ==========================================

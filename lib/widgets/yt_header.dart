@@ -5,6 +5,7 @@ import '../services/storage_service.dart';
 import '../screens/search_screen.dart';
 import '../screens/downloads_screen.dart';
 import 'provider_picker_sheet.dart';
+import 'anime_glass_surface.dart';
 
 class YtHeader extends StatelessWidget implements PreferredSizeWidget {
   final String currentProvider;
@@ -35,10 +36,19 @@ class YtHeader extends StatelessWidget implements PreferredSizeWidget {
     final provider = AnimeProviders.byId(currentProvider);
 
     return AppBar(
-      backgroundColor: AppTheme.ytBackground,
+      backgroundColor: Colors.transparent,
       elevation: 0,
       toolbarHeight: 64,
       titleSpacing: 16,
+      flexibleSpace: const AnimeGlassSurface(
+        borderRadius: BorderRadius.zero,
+        color: AppTheme.glassChrome,
+        blurSigma: 20,
+        border: Border(
+          bottom: BorderSide(color: AppTheme.glassBorder, width: 0.7),
+        ),
+        child: SizedBox.expand(),
+      ),
       title: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -48,11 +58,38 @@ class YtHeader extends StatelessWidget implements PreferredSizeWidget {
             decoration: BoxDecoration(
               color: AppTheme.ytRed,
               borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.28),
+                width: 0.8,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: AppTheme.ytRed.withValues(alpha: 0.24),
+                  blurRadius: 14,
+                  offset: const Offset(0, 5),
+                ),
+              ],
             ),
-            child: const Icon(
-              Icons.play_arrow_rounded,
-              color: Colors.white,
-              size: 25,
+            child: const Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Center(
+                  child: Icon(
+                    Icons.play_arrow_rounded,
+                    color: Colors.white,
+                    size: 25,
+                  ),
+                ),
+                Positioned(
+                  right: -3,
+                  top: -4,
+                  child: Icon(
+                    Icons.auto_awesome_rounded,
+                    color: AppTheme.brandCyan,
+                    size: 11,
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(width: 10),
@@ -72,13 +109,13 @@ class YtHeader extends StatelessWidget implements PreferredSizeWidget {
                   ),
                 ),
                 Text(
-                  'ANIME  •  DONGHUA',
+                  'STORIES  •  WORLDS  •  ANIME',
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: AppTheme.ytTextTertiary,
                     fontWeight: FontWeight.w700,
-                    fontSize: 7,
-                    letterSpacing: 1.35,
+                    fontSize: 6.5,
+                    letterSpacing: 0.9,
                   ),
                 ),
               ],

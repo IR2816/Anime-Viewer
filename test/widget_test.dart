@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:anime_viewer/main.dart';
 import 'package:anime_viewer/models/anime_model.dart';
 import 'package:anime_viewer/screens/anime_detail_screen.dart';
+import 'package:anime_viewer/screens/explore_screen.dart';
 import 'package:anime_viewer/screens/watch_screen.dart';
 import 'package:anime_viewer/services/anime_api_service.dart';
 import 'package:anime_viewer/services/storage_service.dart';
@@ -175,6 +176,47 @@ void main() {
     expect(find.text('Lihat detail'), findsOneWidget);
   });
 
+  testWidgets('kartu tersimpan membuka detail seri dalam satu tap', (
+    WidgetTester tester,
+  ) async {
+    final item = AnimeItem(
+      title: 'Seri Tersimpan',
+      poster: '',
+      animeId: 'seri-tersimpan',
+      directEpisodeId: 'seri-tersimpan-episode-4',
+      provider: 'otakudesu',
+    );
+    AnimeApiService().httpClientForTesting = MockClient((request) async {
+      return http.Response(
+        json.encode({
+          'status': 'success',
+          'data': {
+            'title': 'Seri Tersimpan',
+            'animeId': 'seri-tersimpan',
+            'episodeList': <dynamic>[],
+          },
+        }),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: Scaffold(
+          body: AnimeVideoCard(item: item, openAsSavedSeries: true),
+        ),
+      ),
+    );
+    await tester.tap(find.byType(AnimeVideoCard));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byType(AnimeDetailScreen), findsOneWidget);
+    expect(find.byType(WatchScreen), findsNothing);
+  });
+
   testWidgets('detail standalone langsung membangun layar player', (
     WidgetTester tester,
   ) async {
@@ -336,5 +378,28 @@ void main() {
 
     expect(requestedPaths, contains('/anime/anime/seri-otomatis'));
     expect(find.byType(WatchScreen), findsOneWidget);
+  });
+
+  testWidgets('kategori Nekopoi tetap responsif pada layar sempit', (
+    WidgetTester tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: const Scaffold(
+          body: ExploreScreen(provider: 'nekopoi', isActive: false),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('Kategori'), findsOneWidget);
+    expect(find.text('Genre'), findsOneWidget);
+    expect(find.text('Jadwal'), findsOneWidget);
+    expect(find.text('JAV / 3D Terbaru'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

@@ -5,6 +5,7 @@ Dokumen ini menjaga agar tampilan AnimeTube konsisten ketika dikerjakan oleh AI 
 ## Arah visual
 
 - **Karakter:** clean, modern, sedikit ekspresif, dan tidak penuh ornamen.
+- **Material:** gaya Anime Glass memakai translucency, blur halus, highlight tipis, dan depth ringan ala iOS pada chrome serta panel penting.
 - **Dasar:** hitam kebiruan, bukan hitam/abu-abu YouTube murni.
 - **Aksen utama:** coral solid untuk brand dan tindakan utama.
 - **Aksen sekunder:** cyan atau violet hanya untuk status dan metadata tertentu.
@@ -35,6 +36,7 @@ Palet mengikuti pendekatan semantic color roles: background, beberapa tingkat su
 - Padding horizontal layar: 14–16 px.
 - Jarak antar-kartu feed: 12 px.
 - Border harus tipis; hindari shadow tebal. Shadow hanya dipakai untuk memisahkan elemen penting dari background.
+- Blur nyata diprioritaskan untuk header, navigasi, sheet, dan panel yang jarang berulang. Kartu pada list panjang memakai glass tint tanpa blur agar scrolling tetap ringan.
 - Gunakan scroll atau layout fleksibel pada layar kecil; jangan menetapkan tinggi konten dinamis tanpa alasan.
 
 ## Komponen inti
@@ -49,6 +51,7 @@ Palet mengikuti pendekatan semantic color roles: background, beberapa tingkat su
 
 - Jangan mengembalikan merah `#FF0000`, background `#0F0F0F`, atau layout kartu YouTube mentah.
 - Gradient dekoratif tidak digunakan. Gradient hanya diizinkan sebagai scrim transparan di atas poster/video ketika diperlukan agar teks tetap terbaca.
+- Glass tidak boleh mengurangi kontras teks atau menyembunyikan status penting. Gunakan `AnimeGlassSurface` dan token `glass*`, bukan opacity/warna acak per-screen.
 - Jangan memakai lebih dari dua warna aksen dalam satu komponen kecil.
 - Jangan menyembunyikan provider, episode, atau status penting demi estetika.
 
