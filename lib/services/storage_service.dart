@@ -69,8 +69,17 @@ class StorageService extends ChangeNotifier {
   static const String _keySessionRestoreEnabled = 'yt_session_restore_enabled';
   static const String _keyLastContentRoute = 'yt_last_content_route';
   static const String _keyMediaNotification = 'yt_media_notification';
+  static const String _keyPlaybackBookmarks = 'yt_playback_bookmarks';
+  static const String _keyNewEpisodeCounts = 'yt_new_episode_counts';
+  static const String _keyHomeSectionOrder = 'yt_home_section_order';
+  static const String _keyHighContrast = 'yt_high_contrast';
+  static const String _keyReduceMotion = 'yt_reduce_motion';
+  static const String _keyLargeTouchTargets = 'yt_large_touch_targets';
+  static const String _keySubtitleScale = 'yt_subtitle_scale';
+  static const String _keySubtitleDelayMs = 'yt_subtitle_delay_ms';
+  static const String _keySubtitleBackground = 'yt_subtitle_background';
 
-  static const int currentSchemaVersion = 2;
+  static const int currentSchemaVersion = 3;
 
   static const String backupFormat = 'animetube-local-backup';
   static const int backupVersion = 1;
@@ -113,6 +122,13 @@ class StorageService extends ChangeNotifier {
         (_prefs.getInt(_keyMinimumFreeSpaceMb) ?? 512).clamp(128, 4096),
       );
       version = 2;
+    }
+    if (version < 3) {
+      await _prefs.setStringList(
+        _keyHomeSectionOrder,
+        _normalizeHomeSections(_prefs.getStringList(_keyHomeSectionOrder)),
+      );
+      version = 3;
     }
     await _prefs.setInt(_keySchemaVersion, currentSchemaVersion);
   }
@@ -226,6 +242,24 @@ class StorageService extends ChangeNotifier {
     );
     final rawList = history.map((i) => json.encode(i.toJson())).toList();
     await _prefs.setStringList(_keyHistory, rawList);
+    notifyListeners();
+  }
+
+  Future<void> restoreSeriesHistory(
+    String provider,
+    String animeId,
+    List<WatchHistoryItem> previous,
+  ) async {
+    if (!_isInitialized) await init();
+    final history = getHistory()
+      ..removeWhere(
+        (item) => item.provider == provider && item.animeId == animeId,
+      )
+      ..insertAll(0, previous);
+    await _prefs.setStringList(
+      _keyHistory,
+      history.take(50).map((item) => json.encode(item.toJson())).toList(),
+    );
     notifyListeners();
   }
 
@@ -685,6 +719,44 @@ class StorageService extends ChangeNotifier {
     notifyListeners();
   }
 
+  List<PlaybackBookmark> getPlaybackBookmarks({String? episodeId}) {
+    if (!_isInitialized) return const [];
+    final raw = _prefs.getStringList(_keyPlaybackBookmarks) ?? const [];
+    return raw
+        .map((value) {
+          try {
+            return PlaybackBookmark.fromJson(json.decode(value));
+          } catch (_) {
+            return null;
+          }
+        })
+        .whereType<PlaybackBookmark>()
+        .where((item) => episodeId == null || item.episodeId == episodeId)
+        .toList();
+  }
+
+  Future<void> savePlaybackBookmark(PlaybackBookmark bookmark) async {
+    if (!_isInitialized) await init();
+    final items = getPlaybackBookmarks()
+      ..removeWhere((item) => item.id == bookmark.id)
+      ..insert(0, bookmark);
+    await _prefs.setStringList(
+      _keyPlaybackBookmarks,
+      items.take(200).map((item) => json.encode(item.toJson())).toList(),
+    );
+    notifyListeners();
+  }
+
+  Future<void> removePlaybackBookmark(String id) async {
+    if (!_isInitialized) await init();
+    final items = getPlaybackBookmarks()..removeWhere((item) => item.id == id);
+    await _prefs.setStringList(
+      _keyPlaybackBookmarks,
+      items.map((item) => json.encode(item.toJson())).toList(),
+    );
+    notifyListeners();
+  }
+
   Map<String, int?> getPlaybackMarkers(String provider, String animeId) {
     if (!_isInitialized) return const {};
     try {
@@ -695,6 +767,8 @@ class StorageService extends ChangeNotifier {
       if (value is! Map) return const {};
       return {
         'introEnd': (value['introEnd'] as num?)?.toInt(),
+        'recapStart': (value['recapStart'] as num?)?.toInt(),
+        'recapEnd': (value['recapEnd'] as num?)?.toInt(),
         'outroStart': (value['outroStart'] as num?)?.toInt(),
       };
     } catch (_) {
@@ -706,6 +780,8 @@ class StorageService extends ChangeNotifier {
     String provider,
     String animeId, {
     int? introEnd,
+    int? recapStart,
+    int? recapEnd,
     int? outroStart,
   }) async {
     if (!_isInitialized) await init();
@@ -717,11 +793,16 @@ class StorageService extends ChangeNotifier {
       }
     } catch (_) {}
     final key = '$provider::$animeId';
-    if (introEnd == null && outroStart == null) {
+    if (introEnd == null &&
+        recapStart == null &&
+        recapEnd == null &&
+        outroStart == null) {
       decoded.remove(key);
     } else {
       decoded[key] = {
         'introEnd': introEnd?.clamp(0, 7200),
+        'recapStart': recapStart?.clamp(0, 7200),
+        'recapEnd': recapEnd?.clamp(0, 7200),
         'outroStart': outroStart?.clamp(0, 72000),
       };
     }
@@ -818,6 +899,18 @@ class StorageService extends ChangeNotifier {
         decoded = raw.map((key, value) => MapEntry(key.toString(), value));
       }
     } catch (_) {}
+    final snapshotKey = '${detail.provider}::${detail.animeId}';
+    final previousRaw = decoded[snapshotKey];
+    final previousIds = <String>{};
+    if (previousRaw is Map && previousRaw['data'] is Map) {
+      final oldEpisodes = (previousRaw['data'] as Map)['episodeList'];
+      if (oldEpisodes is List) {
+        for (final episode in oldEpisodes.whereType<Map>()) {
+          final id = episode['episodeId']?.toString();
+          if (id != null && id.isNotEmpty) previousIds.add(id);
+        }
+      }
+    }
     final payload = detail.toJson();
     if (payload['episodeList'] is List) {
       payload['episodeList'] = (payload['episodeList'] as List)
@@ -828,7 +921,7 @@ class StorageService extends ChangeNotifier {
       payload['recommendedAnimeList'] =
           (payload['recommendedAnimeList'] as List).take(20).toList();
     }
-    decoded['${detail.provider}::${detail.animeId}'] = {
+    decoded[snapshotKey] = {
       'savedAt': DateTime.now().millisecondsSinceEpoch,
       'data': payload,
     };
@@ -836,6 +929,140 @@ class StorageService extends ChangeNotifier {
       decoded.remove(decoded.keys.first);
     }
     await _prefs.setString(_keyDetailSnapshots, json.encode(decoded));
+    if (previousIds.isNotEmpty &&
+        (isSubscribed(detail.animeId, provider: detail.provider) ||
+            isInWatchLater(detail.animeId, provider: detail.provider))) {
+      final added = detail.episodeList
+          .where((episode) => !previousIds.contains(episode.episodeId))
+          .length;
+      if (added > 0) {
+        final counts = _newEpisodeCounts();
+        counts[snapshotKey] = ((counts[snapshotKey] ?? 0) + added).clamp(
+          0,
+          999,
+        );
+        await _prefs.setString(_keyNewEpisodeCounts, json.encode(counts));
+        _safeNotifyListeners();
+      }
+    }
+  }
+
+  Map<String, int> _newEpisodeCounts() {
+    if (!_isInitialized) return {};
+    try {
+      final raw = json.decode(_prefs.getString(_keyNewEpisodeCounts) ?? '{}');
+      if (raw is! Map) return {};
+      return raw.map(
+        (key, value) => MapEntry(key.toString(), (value as num?)?.toInt() ?? 0),
+      );
+    } catch (_) {
+      return {};
+    }
+  }
+
+  int getNewEpisodeCount(String provider, String animeId) =>
+      _newEpisodeCounts()['$provider::$animeId'] ?? 0;
+
+  Future<void> markEpisodesSeen(String provider, String animeId) async {
+    if (!_isInitialized) await init();
+    final counts = _newEpisodeCounts();
+    if (counts.remove('$provider::$animeId') == null) return;
+    await _prefs.setString(_keyNewEpisodeCounts, json.encode(counts));
+    notifyListeners();
+  }
+
+  static List<String> _normalizeHomeSections(List<String>? input) {
+    const allowed = ['continue', 'spotlight', 'feed'];
+    final result = <String>[];
+    for (final value in input ?? const <String>[]) {
+      if (allowed.contains(value) && !result.contains(value)) result.add(value);
+    }
+    for (final value in allowed) {
+      if (!result.contains(value)) result.add(value);
+    }
+    return result;
+  }
+
+  List<String> getHomeSectionOrder() => _normalizeHomeSections(
+    _isInitialized ? _prefs.getStringList(_keyHomeSectionOrder) : null,
+  );
+
+  Future<void> setHomeSectionOrder(List<String> order) async {
+    if (!_isInitialized) await init();
+    await _prefs.setStringList(
+      _keyHomeSectionOrder,
+      _normalizeHomeSections(order),
+    );
+    notifyListeners();
+  }
+
+  bool getHighContrastEnabled() =>
+      _isInitialized && (_prefs.getBool(_keyHighContrast) ?? false);
+  bool getReduceMotionEnabled() =>
+      _isInitialized && (_prefs.getBool(_keyReduceMotion) ?? false);
+  bool getLargeTouchTargetsEnabled() =>
+      _isInitialized && (_prefs.getBool(_keyLargeTouchTargets) ?? false);
+
+  Future<void> setHighContrastEnabled(bool value) async {
+    if (!_isInitialized) await init();
+    await _prefs.setBool(_keyHighContrast, value);
+    notifyListeners();
+  }
+
+  Future<void> setReduceMotionEnabled(bool value) async {
+    if (!_isInitialized) await init();
+    await _prefs.setBool(_keyReduceMotion, value);
+    notifyListeners();
+  }
+
+  Future<void> setLargeTouchTargetsEnabled(bool value) async {
+    if (!_isInitialized) await init();
+    await _prefs.setBool(_keyLargeTouchTargets, value);
+    notifyListeners();
+  }
+
+  double getSubtitleScale() =>
+      _isInitialized ? (_prefs.getDouble(_keySubtitleScale) ?? 1.0) : 1.0;
+  int getSubtitleDelayMs() =>
+      _isInitialized ? (_prefs.getInt(_keySubtitleDelayMs) ?? 0) : 0;
+  double getSubtitleBackgroundOpacity() => _isInitialized
+      ? (_prefs.getDouble(_keySubtitleBackground) ?? 0.72)
+      : 0.72;
+
+  Future<void> setSubtitleScale(double value) async {
+    if (!_isInitialized) await init();
+    await _prefs.setDouble(_keySubtitleScale, value.clamp(0.8, 1.8));
+    notifyListeners();
+  }
+
+  Future<void> setSubtitleDelayMs(int value) async {
+    if (!_isInitialized) await init();
+    await _prefs.setInt(_keySubtitleDelayMs, value.clamp(-5000, 5000));
+    notifyListeners();
+  }
+
+  Future<void> setSubtitleBackgroundOpacity(double value) async {
+    if (!_isInitialized) await init();
+    await _prefs.setDouble(_keySubtitleBackground, value.clamp(0.0, 1.0));
+    notifyListeners();
+  }
+
+  Map<String, dynamic> getLocalWatchStats() {
+    final history = getHistory();
+    final watchedSeconds = history.fold<int>(
+      0,
+      (sum, item) => sum + item.watchedDurationSeconds,
+    );
+    final providers = <String, int>{};
+    for (final item in history) {
+      providers[item.provider] = (providers[item.provider] ?? 0) + 1;
+    }
+    return {
+      'episodes': history.length,
+      'completed': history.where((item) => item.isCompleted).length,
+      'watchedSeconds': watchedSeconds,
+      'providers': providers,
+    };
   }
 
   List<AnimeItem> getPlaybackQueue() {
@@ -1234,6 +1461,16 @@ class StorageService extends ChangeNotifier {
         'autoDeleteWatchedDownloads': getAutoDeleteWatchedDownloads(),
         'sessionRestoreEnabled': getSessionRestoreEnabled(),
         'mediaNotification': getMediaNotificationEnabled(),
+        'playbackBookmarks': getPlaybackBookmarks()
+            .map((item) => item.toJson())
+            .toList(),
+        'homeSectionOrder': getHomeSectionOrder(),
+        'highContrast': getHighContrastEnabled(),
+        'reduceMotion': getReduceMotionEnabled(),
+        'largeTouchTargets': getLargeTouchTargetsEnabled(),
+        'subtitleScale': getSubtitleScale(),
+        'subtitleDelayMs': getSubtitleDelayMs(),
+        'subtitleBackground': getSubtitleBackgroundOpacity(),
       },
     };
     return const JsonEncoder.withIndent('  ').convert(payload);
@@ -1286,6 +1523,11 @@ class StorageService extends ChangeNotifier {
               item.directEpisodeId != null && item.directEpisodeId!.isNotEmpty,
         )
         .take(100)
+        .toList();
+    final playbackBookmarks = objectList(data['playbackBookmarks'])
+        .map(PlaybackBookmark.fromJson)
+        .where((item) => item.episodeId.isNotEmpty)
+        .take(200)
         .toList();
     final liked = data['likedIds'] is List
         ? (data['likedIds'] as List).map((item) => item.toString()).toList()
@@ -1411,6 +1653,38 @@ class StorageService extends ChangeNotifier {
         data['sessionRestoreEnabled'] != false,
       ),
       _prefs.setBool(_keyMediaNotification, data['mediaNotification'] == true),
+      _prefs.setStringList(
+        _keyPlaybackBookmarks,
+        playbackBookmarks.map((item) => json.encode(item.toJson())).toList(),
+      ),
+      _prefs.setStringList(
+        _keyHomeSectionOrder,
+        _normalizeHomeSections(
+          data['homeSectionOrder'] is List
+              ? (data['homeSectionOrder'] as List)
+                    .map((item) => item.toString())
+                    .toList()
+              : null,
+        ),
+      ),
+      _prefs.setBool(_keyHighContrast, data['highContrast'] == true),
+      _prefs.setBool(_keyReduceMotion, data['reduceMotion'] == true),
+      _prefs.setBool(_keyLargeTouchTargets, data['largeTouchTargets'] == true),
+      _prefs.setDouble(
+        _keySubtitleScale,
+        ((data['subtitleScale'] as num?)?.toDouble() ?? 1.0).clamp(0.8, 1.8),
+      ),
+      _prefs.setInt(
+        _keySubtitleDelayMs,
+        ((data['subtitleDelayMs'] as num?)?.toInt() ?? 0).clamp(-5000, 5000),
+      ),
+      _prefs.setDouble(
+        _keySubtitleBackground,
+        ((data['subtitleBackground'] as num?)?.toDouble() ?? 0.72).clamp(
+          0.0,
+          1.0,
+        ),
+      ),
       _prefs.setInt(_keySchemaVersion, currentSchemaVersion),
     ]);
     notifyListeners();

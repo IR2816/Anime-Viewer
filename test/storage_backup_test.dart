@@ -47,6 +47,26 @@ void main() {
           provider: 'samehadaku',
         ),
       );
+      await storage.savePlaybackBookmark(
+        const PlaybackBookmark(
+          id: 'bookmark-uji',
+          provider: 'samehadaku',
+          animeId: 'anime-uji',
+          episodeId: 'episode-uji',
+          animeTitle: 'Anime Uji',
+          episodeTitle: 'Episode 1',
+          poster: 'poster.jpg',
+          positionSeconds: 321,
+          note: 'Adegan favorit',
+          createdAt: 123456,
+        ),
+      );
+      await storage.setHomeSectionOrder(const [
+        'feed',
+        'continue',
+        'spotlight',
+      ]);
+      await storage.setHighContrastEnabled(true);
 
       final backup = await storage.exportBackup();
 
@@ -72,6 +92,9 @@ void main() {
         storage.getPlaybackQueue().single.directEpisodeId,
         'episode-antrean',
       );
+      expect(storage.getPlaybackBookmarks().single.positionSeconds, 321);
+      expect(storage.getHomeSectionOrder().first, 'feed');
+      expect(storage.getHighContrastEnabled(), isTrue);
     },
   );
 
@@ -371,6 +394,8 @@ void main() {
       expect(storage.getCollectionFolders()['Favorit Aksi'], hasLength(1));
       expect(storage.getPlaybackMarkers(anime.provider, anime.animeId), {
         'introEnd': 90,
+        'recapStart': null,
+        'recapEnd': null,
         'outroStart': 1280,
       });
       expect(storage.getWifiOnlyDownloads(), isTrue);

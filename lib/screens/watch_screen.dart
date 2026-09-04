@@ -9,6 +9,7 @@ import '../theme/app_theme.dart';
 import '../services/anime_api_service.dart';
 import '../services/storage_service.dart';
 import '../services/picture_in_picture_service.dart';
+import '../services/subtitle_file_service.dart';
 import '../widgets/video_player_embed.dart';
 import '../widgets/anime_video_card.dart';
 import 'anime_detail_screen.dart';
@@ -62,6 +63,7 @@ class _WatchScreenState extends State<WatchScreen> with WidgetsBindingObserver {
   DateTime? _sleepTimerEndsAt;
   bool _sleepAfterEpisode = false;
   int _pauseSignal = 0;
+  List<LocalSubtitleCue> _localSubtitles = const [];
 
   @override
   void initState() {
@@ -432,6 +434,8 @@ class _WatchScreenState extends State<WatchScreen> with WidgetsBindingObserver {
   Future<void> _showSkipMarkerSheet() async {
     final markers = _storage.getPlaybackMarkers(widget.provider, _seriesId);
     final intro = markers['introEnd'];
+    final recapStart = markers['recapStart'];
+    final recapEnd = markers['recapEnd'];
     final outro = markers['outroStart'];
     final current = _lastPlaybackPosition.inSeconds;
     await showModalBottomSheet<void>(
@@ -464,6 +468,58 @@ class _WatchScreenState extends State<WatchScreen> with WidgetsBindingObserver {
                         widget.provider,
                         _seriesId,
                         introEnd: current,
+                        recapStart: recapStart,
+                        recapEnd: recapEnd,
+                        outroStart: outro,
+                      );
+                      if (sheetContext.mounted) Navigator.pop(sheetContext);
+                      if (mounted) setState(() {});
+                    },
+            ),
+            ListTile(
+              enabled: current > 0,
+              leading: const Icon(Icons.flag_outlined),
+              title: Text(
+                recapStart == null
+                    ? 'Set awal recap di posisi sekarang'
+                    : 'Awal recap ${_formatMarker(recapStart)}',
+              ),
+              onTap: current <= 0
+                  ? null
+                  : () async {
+                      await _storage.savePlaybackMarkers(
+                        widget.provider,
+                        _seriesId,
+                        introEnd: intro,
+                        recapStart: current,
+                        recapEnd: recapEnd,
+                        outroStart: outro,
+                      );
+                      if (sheetContext.mounted) Navigator.pop(sheetContext);
+                      if (mounted) setState(() {});
+                    },
+            ),
+            ListTile(
+              enabled:
+                  current > 0 && recapStart != null && current > recapStart,
+              leading: const Icon(Icons.fast_forward_outlined),
+              title: Text(
+                recapEnd == null
+                    ? 'Set akhir recap di posisi sekarang'
+                    : 'Akhir recap ${_formatMarker(recapEnd)}',
+              ),
+              subtitle: const Text(
+                'Player native otomatis melompati rentang recap.',
+              ),
+              onTap: current <= 0 || recapStart == null || current <= recapStart
+                  ? null
+                  : () async {
+                      await _storage.savePlaybackMarkers(
+                        widget.provider,
+                        _seriesId,
+                        introEnd: intro,
+                        recapStart: recapStart,
+                        recapEnd: current,
                         outroStart: outro,
                       );
                       if (sheetContext.mounted) Navigator.pop(sheetContext);
@@ -488,13 +544,18 @@ class _WatchScreenState extends State<WatchScreen> with WidgetsBindingObserver {
                         widget.provider,
                         _seriesId,
                         introEnd: intro,
+                        recapStart: recapStart,
+                        recapEnd: recapEnd,
                         outroStart: current,
                       );
                       if (sheetContext.mounted) Navigator.pop(sheetContext);
                       if (mounted) setState(() {});
                     },
             ),
-            if (intro != null || outro != null)
+            if (intro != null ||
+                recapStart != null ||
+                recapEnd != null ||
+                outro != null)
               ListTile(
                 leading: const Icon(Icons.delete_outline_rounded),
                 title: const Text('Hapus semua marker seri'),
@@ -521,6 +582,93 @@ class _WatchScreenState extends State<WatchScreen> with WidgetsBindingObserver {
         .toString()
         .padLeft(2, '0');
     return '${duration.inHours > 0 ? '${duration.inHours}:' : ''}$minutes:$remainder';
+  }
+
+  Future<void> _addPlaybackBookmark() async {
+    final position = _lastPlaybackPosition.inSeconds;
+    if (position <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Putar video dahulu sebelum membuat bookmark.'),
+        ),
+      );
+      return;
+    }
+    final controller = TextEditingController();
+    final note = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Bookmark ${_formatMarker(position)}'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 80,
+          decoration: const InputDecoration(hintText: 'Catatan (opsional)'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, controller.text.trim()),
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (note == null) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await _storage.savePlaybackBookmark(
+      PlaybackBookmark(
+        id: '${widget.provider}::${widget.episodeSlug}::$position::$now',
+        provider: widget.provider,
+        animeId: _seriesId,
+        episodeId: widget.episodeSlug,
+        animeTitle: widget.animeTitle,
+        episodeTitle: _streamData?.title ?? widget.animeTitle,
+        poster: widget.poster,
+        positionSeconds: position,
+        note: note,
+        createdAt: now,
+      ),
+    );
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Bookmark waktu disimpan lokal.')),
+      );
+    }
+  }
+
+  Future<void> _importLocalSubtitle() async {
+    final contents = await SubtitleFileService.pickText();
+    if (!mounted || contents == null) return;
+    final cues = SubtitleFileService.parse(
+      contents,
+      delayMs: _storage.getSubtitleDelayMs(),
+    );
+    if (cues.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('File subtitle tidak memiliki cue SRT/VTT yang valid.'),
+        ),
+      );
+      return;
+    }
+    setState(() => _localSubtitles = cues);
+    // Controller native perlu dibuat ulang agar Chewie memuat trek subtitle.
+    final url = _currentStreamUrl;
+    if (url != null) {
+      setState(() => _currentStreamUrl = null);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _currentStreamUrl = url);
+      });
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('${cues.length} baris subtitle lokal dimuat.')),
+    );
   }
 
   void _onPlaybackProgress(Duration position, Duration duration) {
@@ -1242,9 +1390,16 @@ class _WatchScreenState extends State<WatchScreen> with WidgetsBindingObserver {
               onPlaybackError: _recoverPlayer,
               initialPosition: _smartResumePosition,
               pauseSignal: _pauseSignal,
+              subtitles: _localSubtitles,
               introEnd: playbackMarkers['introEnd'] == null
                   ? null
                   : Duration(seconds: playbackMarkers['introEnd']!),
+              recapStart: playbackMarkers['recapStart'] == null
+                  ? null
+                  : Duration(seconds: playbackMarkers['recapStart']!),
+              recapEnd: playbackMarkers['recapEnd'] == null
+                  ? null
+                  : Duration(seconds: playbackMarkers['recapEnd']!),
               outroStart: playbackMarkers['outroStart'] == null
                   ? null
                   : Duration(seconds: playbackMarkers['outroStart']!),
@@ -1509,6 +1664,25 @@ class _WatchScreenState extends State<WatchScreen> with WidgetsBindingObserver {
                               const SizedBox(width: 8),
 
                               _buildActionPill(
+                                icon: Icons.bookmark_add_outlined,
+                                label: 'Tandai Waktu',
+                                onTap: _addPlaybackBookmark,
+                              ),
+                              const SizedBox(width: 8),
+
+                              _buildActionPill(
+                                icon: _localSubtitles.isEmpty
+                                    ? Icons.subtitles_outlined
+                                    : Icons.subtitles_rounded,
+                                label: _localSubtitles.isEmpty
+                                    ? 'Subtitle'
+                                    : 'Subtitle Aktif',
+                                isActive: _localSubtitles.isNotEmpty,
+                                onTap: _importLocalSubtitle,
+                              ),
+                              const SizedBox(width: 8),
+
+                              _buildActionPill(
                                 icon: Icons.picture_in_picture_alt_rounded,
                                 label: 'Mini Player',
                                 isActive: _storage.getPictureInPictureEnabled(),
@@ -1543,7 +1717,7 @@ class _WatchScreenState extends State<WatchScreen> with WidgetsBindingObserver {
 
                               _buildActionPill(
                                 icon: Icons.content_cut_rounded,
-                                label: 'Skip OP/ED',
+                                label: 'Skip OP/Recap/ED',
                                 isActive: playbackMarkers.isNotEmpty,
                                 onTap: _showSkipMarkerSheet,
                               ),

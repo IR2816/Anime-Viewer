@@ -143,7 +143,9 @@ AnimeTube tidak memiliki akun atau sinkronisasi cloud. Berikut data yang disimpa
 - riwayat dan progress tontonan;
 - status bahwa peringatan rate limit sudah dibaca.
 - status pengakuan usia untuk provider konten dewasa.
-- folder koleksi, antrean putar, marker OP/ED, serta preferensi player/download;
+- folder koleksi, antrean putar, bookmark waktu, marker OP/recap/ED, serta preferensi player/download;
+- badge episode baru tanpa polling, statistik lokal, dock lanjut nonton, dan urutan Beranda;
+- impor subtitle SRT/VTT Android serta mode aksesibilitas;
 - route detail/player terakhir selama maksimal tujuh hari;
 - metadata/path lokal Download Manager—file videonya tetap berada di `Download/AnimeTube` dan tidak masuk backup.
 

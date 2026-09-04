@@ -232,6 +232,186 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
   }
 
+  void _showWatchStats() {
+    final stats = _storage.getLocalWatchStats();
+    final seconds = stats['watchedSeconds'] as int;
+    final providers = (stats['providers'] as Map<String, int>).entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Statistik Nonton Lokal',
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 16),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: [
+                  _ProfileStat(
+                    icon: Icons.schedule_rounded,
+                    value: _formatDuration(seconds),
+                    label: 'waktu tonton',
+                  ),
+                  _ProfileStat(
+                    icon: Icons.play_circle_outline,
+                    value: '${stats['episodes']}',
+                    label: 'episode dibuka',
+                  ),
+                  _ProfileStat(
+                    icon: Icons.check_circle_outline,
+                    value: '${stats['completed']}',
+                    label: 'selesai',
+                  ),
+                ],
+              ),
+              if (providers.isNotEmpty) ...[
+                const SizedBox(height: 18),
+                Text(
+                  'Paling sering: ${AnimeProviders.byId(providers.first.key).name} (${providers.first.value} episode)',
+                ),
+              ],
+              const SizedBox(height: 10),
+              const Text(
+                'Dihitung dari riwayat perangkat ini dan tidak mengirim data ke server.',
+                style: TextStyle(color: AppTheme.ytTextSecondary, fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showBookmarks() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) {
+          final items = _storage.getPlaybackBookmarks();
+          return SafeArea(
+            child: SizedBox(
+              height: MediaQuery.sizeOf(context).height * 0.72,
+              child: Column(
+                children: [
+                  const ListTile(
+                    title: Text('Bookmark Waktu'),
+                    subtitle: Text('Momen favorit tersimpan lokal.'),
+                  ),
+                  Expanded(
+                    child: items.isEmpty
+                        ? const Center(
+                            child: Text('Belum ada bookmark dari player.'),
+                          )
+                        : ListView.builder(
+                            itemCount: items.length,
+                            itemBuilder: (context, index) {
+                              final item = items[index];
+                              return ListTile(
+                                leading: const Icon(Icons.bookmark_rounded),
+                                title: Text(
+                                  item.note.isEmpty
+                                      ? item.episodeTitle
+                                      : item.note,
+                                ),
+                                subtitle: Text(
+                                  '${item.animeTitle} • ${_formatDuration(item.positionSeconds)}',
+                                ),
+                                trailing: IconButton(
+                                  tooltip: 'Hapus bookmark',
+                                  onPressed: () async {
+                                    await _storage.removePlaybackBookmark(
+                                      item.id,
+                                    );
+                                    setSheetState(() {});
+                                  },
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                  ),
+                                ),
+                                onTap: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => WatchScreen(
+                                      episodeSlug: item.episodeId,
+                                      animeTitle: item.animeTitle,
+                                      poster: item.poster,
+                                      animeSlug: item.animeId,
+                                      provider: item.provider,
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _showHomeSectionOrder() async {
+    final labels = <String, String>{
+      'continue': 'Lanjut nonton',
+      'spotlight': 'Pilihan minggu ini',
+      'feed': 'Rilis terbaru',
+    };
+    final order = _storage.getHomeSectionOrder();
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Urutan Beranda'),
+          content: SizedBox(
+            width: 360,
+            height: 230,
+            child: ReorderableListView.builder(
+              itemCount: order.length,
+              onReorder: (oldIndex, newIndex) {
+                if (newIndex > oldIndex) newIndex--;
+                final value = order.removeAt(oldIndex);
+                order.insert(newIndex, value);
+                setDialogState(() {});
+              },
+              itemBuilder: (context, index) => ListTile(
+                key: ValueKey(order[index]),
+                leading: const Icon(Icons.drag_handle_rounded),
+                title: Text(labels[order[index]] ?? order[index]),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                await _storage.setHomeSectionOrder(order);
+                if (dialogContext.mounted) Navigator.pop(dialogContext);
+              },
+              child: const Text('Simpan'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showBackupSheet() {
     showModalBottomSheet<void>(
       context: context,
@@ -1292,6 +1472,29 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
         ),
         ListTile(
+          leading: const Icon(Icons.insights_rounded),
+          title: const Text('Statistik nonton lokal'),
+          subtitle: const Text('Waktu tonton dan episode selesai tanpa akun.'),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: _showWatchStats,
+        ),
+        ListTile(
+          leading: const Icon(Icons.bookmarks_outlined),
+          title: const Text('Bookmark waktu'),
+          subtitle: Text(
+            '${_storage.getPlaybackBookmarks().length} momen tersimpan',
+          ),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: _showBookmarks,
+        ),
+        ListTile(
+          leading: const Icon(Icons.view_quilt_outlined),
+          title: const Text('Atur urutan Beranda'),
+          subtitle: const Text('Susun Lanjut Nonton, spotlight, dan feed.'),
+          trailing: const Icon(Icons.drag_handle_rounded),
+          onTap: _showHomeSectionOrder,
+        ),
+        ListTile(
           leading: const Icon(
             Icons.cleaning_services_outlined,
             color: AppTheme.ytTextPrimary,
@@ -1524,6 +1727,97 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ),
         ),
         SwitchListTile.adaptive(
+          secondary: const Icon(Icons.contrast_rounded),
+          title: const Text('Kontras tinggi'),
+          subtitle: const Text('Perjelas permukaan, garis, dan kontrol.'),
+          value: _storage.getHighContrastEnabled(),
+          activeTrackColor: AppTheme.ytRed,
+          onChanged: _storage.setHighContrastEnabled,
+        ),
+        SwitchListTile.adaptive(
+          secondary: const Icon(Icons.motion_photos_off_outlined),
+          title: const Text('Kurangi animasi'),
+          subtitle: const Text(
+            'Mengurangi transisi untuk kenyamanan dan performa.',
+          ),
+          value: _storage.getReduceMotionEnabled(),
+          activeTrackColor: AppTheme.ytRed,
+          onChanged: _storage.setReduceMotionEnabled,
+        ),
+        SwitchListTile.adaptive(
+          secondary: const Icon(Icons.touch_app_outlined),
+          title: const Text('Target sentuh besar'),
+          subtitle: const Text(
+            'Memberi ruang lebih besar pada tombol dan pilihan.',
+          ),
+          value: _storage.getLargeTouchTargetsEnabled(),
+          activeTrackColor: AppTheme.ytRed,
+          onChanged: _storage.setLargeTouchTargetsEnabled,
+        ),
+        ListTile(
+          leading: const Icon(Icons.subtitles_outlined),
+          title: const Text('Tampilan subtitle lokal'),
+          subtitle: Text(
+            'Ukuran ${(_storage.getSubtitleScale() * 100).round()}% • jeda ${_storage.getSubtitleDelayMs()} ms',
+          ),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => showModalBottomSheet<void>(
+            context: context,
+            showDragHandle: true,
+            builder: (sheetContext) => StatefulBuilder(
+              builder: (context, setSheetState) => SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text('Tampilan Subtitle'),
+                      ),
+                      Slider(
+                        value: _storage.getSubtitleScale(),
+                        min: 0.8,
+                        max: 1.8,
+                        divisions: 10,
+                        label:
+                            '${(_storage.getSubtitleScale() * 100).round()}%',
+                        onChanged: (value) async {
+                          await _storage.setSubtitleScale(value);
+                          setSheetState(() {});
+                        },
+                      ),
+                      Slider(
+                        value: _storage.getSubtitleDelayMs().toDouble(),
+                        min: -5000,
+                        max: 5000,
+                        divisions: 20,
+                        label: '${_storage.getSubtitleDelayMs()} ms',
+                        onChanged: (value) async {
+                          await _storage.setSubtitleDelayMs(value.round());
+                          setSheetState(() {});
+                        },
+                      ),
+                      Slider(
+                        value: _storage.getSubtitleBackgroundOpacity(),
+                        min: 0,
+                        max: 1,
+                        divisions: 10,
+                        label:
+                            'Latar ${(_storage.getSubtitleBackgroundOpacity() * 100).round()}%',
+                        onChanged: (value) async {
+                          await _storage.setSubtitleBackgroundOpacity(value);
+                          setSheetState(() {});
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        SwitchListTile.adaptive(
           secondary: const Icon(
             Icons.restore_page_outlined,
             color: AppTheme.ytTextPrimary,
@@ -1631,7 +1925,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'AnimeTube App v1.20.0',
+                'AnimeTube App v1.21.0',
                 style: TextStyle(fontSize: 12, color: AppTheme.ytTextTertiary),
               ),
               SizedBox(height: 2),

@@ -588,3 +588,58 @@ class WatchHistoryItem {
     };
   }
 }
+
+/// Penanda posisi favorit yang sepenuhnya disimpan di perangkat.
+class PlaybackBookmark {
+  final String id;
+  final String provider;
+  final String animeId;
+  final String episodeId;
+  final String animeTitle;
+  final String episodeTitle;
+  final String poster;
+  final int positionSeconds;
+  final String note;
+  final int createdAt;
+
+  const PlaybackBookmark({
+    required this.id,
+    required this.provider,
+    required this.animeId,
+    required this.episodeId,
+    required this.animeTitle,
+    required this.episodeTitle,
+    this.poster = '',
+    required this.positionSeconds,
+    required this.note,
+    required this.createdAt,
+  });
+
+  factory PlaybackBookmark.fromJson(Map<String, dynamic> json) {
+    return PlaybackBookmark(
+      id: json['id']?.toString() ?? '',
+      provider: json['provider']?.toString() ?? 'otakudesu',
+      animeId: json['animeId']?.toString() ?? '',
+      episodeId: json['episodeId']?.toString() ?? '',
+      animeTitle: json['animeTitle']?.toString() ?? '',
+      episodeTitle: json['episodeTitle']?.toString() ?? '',
+      poster: json['poster']?.toString() ?? '',
+      positionSeconds: _safeInt(json['positionSeconds']).clamp(0, 1 << 31),
+      note: json['note']?.toString() ?? '',
+      createdAt: _safeInt(json['createdAt']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'provider': provider,
+    'animeId': animeId,
+    'episodeId': episodeId,
+    'animeTitle': animeTitle,
+    'episodeTitle': episodeTitle,
+    'poster': poster,
+    'positionSeconds': positionSeconds,
+    'note': note,
+    'createdAt': createdAt,
+  };
+}

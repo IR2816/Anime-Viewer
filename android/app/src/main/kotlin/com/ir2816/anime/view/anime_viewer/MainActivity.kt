@@ -23,6 +23,7 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val CREATE_BACKUP_REQUEST = 4101
         private const val OPEN_BACKUP_REQUEST = 4102
+        private const val OPEN_SUBTITLE_REQUEST = 4104
         private const val MAX_BACKUP_BYTES = 8 * 1024 * 1024
         private const val MEDIA_NOTIFICATION_ID = 2816
         private const val MEDIA_CHANNEL_ID = "animetube_playback"
@@ -126,6 +127,19 @@ class MainActivity : FlutterActivity() {
                         type = "*/*"
                     }
                     startActivityForResult(intent, OPEN_BACKUP_REQUEST)
+                }
+                "importSubtitle" -> {
+                    if (pendingBackupResult != null) {
+                        result.error("busy", "Pemilih dokumen masih aktif.", null)
+                        return@setMethodCallHandler
+                    }
+                    pendingBackupResult = result
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "text/*"
+                        putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/plain", "application/x-subrip", "text/vtt"))
+                    }
+                    startActivityForResult(intent, OPEN_SUBTITLE_REQUEST)
                 }
                 else -> result.notImplemented()
             }
@@ -234,7 +248,7 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Deprecated in Android API, retained for document picker compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != CREATE_BACKUP_REQUEST && requestCode != OPEN_BACKUP_REQUEST) return
+        if (requestCode != CREATE_BACKUP_REQUEST && requestCode != OPEN_BACKUP_REQUEST && requestCode != OPEN_SUBTITLE_REQUEST) return
         val result = pendingBackupResult ?: return
         pendingBackupResult = null
         if (resultCode != Activity.RESULT_OK || data?.data == null) {

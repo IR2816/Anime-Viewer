@@ -190,6 +190,10 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
               itemCount: subs.length,
               itemBuilder: (context, index) {
                 final item = subs[index];
+                final newCount = _storage.getNewEpisodeCount(
+                  item.provider,
+                  item.animeId,
+                );
                 return Container(
                   width: 68,
                   margin: const EdgeInsets.symmetric(horizontal: 4),
@@ -227,22 +231,35 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                                     )
                                   : null,
                             ),
-                            Positioned(
-                              right: 2,
-                              bottom: 2,
-                              child: Container(
-                                width: 12,
-                                height: 12,
-                                decoration: BoxDecoration(
-                                  color: AppTheme.ytRed,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: AppTheme.ytBackground,
-                                    width: 2,
+                            if (newCount > 0)
+                              Positioned(
+                                right: 0,
+                                bottom: 0,
+                                child: Container(
+                                  constraints: const BoxConstraints(
+                                    minWidth: 18,
+                                    minHeight: 18,
+                                  ),
+                                  alignment: Alignment.center,
+                                  padding: const EdgeInsets.all(3),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.ytRed,
+                                    borderRadius: BorderRadius.circular(9),
+                                    border: Border.all(
+                                      color: AppTheme.ytBackground,
+                                      width: 2,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    newCount > 9 ? '9+' : '$newCount',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 8,
+                                      fontWeight: FontWeight.w900,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
                           ],
                         ),
                         const SizedBox(height: 4),
@@ -295,9 +312,45 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
             padding: EdgeInsets.all(32),
             child: Center(child: Text('Folder ini masih kosong.')),
           ),
-        ...visibleItems.map(
-          (item) => AnimeVideoCard(item: item, openAsSavedSeries: true),
-        ),
+        ...visibleItems.map((item) {
+          final newCount = _storage.getNewEpisodeCount(
+            item.provider,
+            item.animeId,
+          );
+          return Dismissible(
+            key: ValueKey('saved-${item.provider}-${item.animeId}'),
+            direction: DismissDirection.endToStart,
+            background: Container(
+              margin: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+              padding: const EdgeInsets.only(right: 24),
+              alignment: Alignment.centerRight,
+              decoration: BoxDecoration(
+                color: AppTheme.ytRedDark,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: const Icon(Icons.delete_outline_rounded),
+            ),
+            onDismissed: (_) async {
+              final messenger = ScaffoldMessenger.of(context);
+              await _storage.toggleSubscription(item);
+              if (!mounted) return;
+              messenger.showSnackBar(
+                SnackBar(
+                  content: Text('${item.title} dihapus dari koleksi.'),
+                  action: SnackBarAction(
+                    label: 'Urungkan',
+                    onPressed: () => _storage.toggleSubscription(item),
+                  ),
+                ),
+              );
+            },
+            child: AnimeVideoCard(
+              item: item,
+              openAsSavedSeries: true,
+              badgeLabel: newCount > 0 ? '$newCount EP BARU' : null,
+            ),
+          );
+        }),
       ],
     );
   }

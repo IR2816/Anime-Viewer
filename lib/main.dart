@@ -126,14 +126,21 @@ class AnimeTubeApp extends StatelessWidget {
           title: 'AnimeTube',
           restorationScopeId: 'animetube_app',
           debugShowCheckedModeBanner: false,
-          theme: AppTheme.darkTheme,
-          darkTheme: AppTheme.darkTheme,
+          theme: AppTheme.buildDarkTheme(
+            highContrast: storage.getHighContrastEnabled(),
+            largeTouchTargets: storage.getLargeTouchTargetsEnabled(),
+          ),
+          darkTheme: AppTheme.buildDarkTheme(
+            highContrast: storage.getHighContrastEnabled(),
+            largeTouchTargets: storage.getLargeTouchTargetsEnabled(),
+          ),
           themeMode: ThemeMode.dark,
           builder: (context, child) {
             final media = MediaQuery.of(context);
             return MediaQuery(
               data: media.copyWith(
                 textScaler: TextScaler.linear(storage.getTextScale()),
+                disableAnimations: storage.getReduceMotionEnabled(),
               ),
               child: child ?? const SizedBox.shrink(),
             );

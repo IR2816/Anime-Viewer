@@ -27,14 +27,19 @@ class AppTheme {
   static const Color ytChipSelected = ytRed;
   static const Color ytChipSelectedText = ytBackground;
 
-  static ThemeData get darkTheme {
+  static ThemeData get darkTheme => buildDarkTheme();
+
+  static ThemeData buildDarkTheme({
+    bool highContrast = false,
+    bool largeTouchTargets = false,
+  }) {
     final base = ThemeData(brightness: Brightness.dark, useMaterial3: true);
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
-      scaffoldBackgroundColor: ytBackground,
+      scaffoldBackgroundColor: highContrast ? Colors.black : ytBackground,
       primaryColor: ytRed,
-      colorScheme: const ColorScheme.dark(
+      colorScheme: ColorScheme.dark(
         primary: ytRed,
         secondary: brandPurple,
         tertiary: brandCyan,
@@ -43,7 +48,7 @@ class AppTheme {
         surfaceContainerHigh: ytSurfaceElevated,
         onPrimary: Colors.white,
         onSurface: ytTextPrimary,
-        outline: ytBorder,
+        outline: highContrast ? Color(0xFF8491A8) : ytBorder,
       ),
       textTheme: GoogleFonts.plusJakartaSansTextTheme(base.textTheme)
           .apply(bodyColor: ytTextPrimary, displayColor: ytTextPrimary)
@@ -214,6 +219,10 @@ class AppTheme {
           ),
         ),
       ),
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+      visualDensity: largeTouchTargets
+          ? const VisualDensity(horizontal: 1, vertical: 1)
+          : VisualDensity.standard,
     );
   }
 }

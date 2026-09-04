@@ -14,6 +14,7 @@ import '../utils/image_helper.dart';
 import '../utils/player_navigation_guard.dart';
 import '../services/picture_in_picture_service.dart';
 import '../services/storage_service.dart';
+import '../services/subtitle_file_service.dart';
 
 class VideoPlayerEmbed extends StatefulWidget {
   final String? streamUrl;
@@ -27,9 +28,12 @@ class VideoPlayerEmbed extends StatefulWidget {
   final void Function(String message)? onPlaybackError;
   final Duration initialPosition;
   final Duration? introEnd;
+  final Duration? recapStart;
+  final Duration? recapEnd;
   final Duration? outroStart;
   final String mediaTitle;
   final int pauseSignal;
+  final List<LocalSubtitleCue> subtitles;
 
   const VideoPlayerEmbed({
     super.key,
@@ -44,9 +48,12 @@ class VideoPlayerEmbed extends StatefulWidget {
     this.onPlaybackError,
     this.initialPosition = Duration.zero,
     this.introEnd,
+    this.recapStart,
+    this.recapEnd,
     this.outroStart,
     this.mediaTitle = 'AnimeTube',
     this.pauseSignal = 0,
+    this.subtitles = const [],
   });
 
   @override
@@ -72,6 +79,7 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
   int _playerGeneration = 0;
   bool _webLandscapeFullscreen = false;
   bool _introSkipped = false;
+  bool _recapSkipped = false;
   bool _outroTriggered = false;
   TapDownDetails? _lastDoubleTap;
   String? _gestureFeedback;
@@ -147,6 +155,10 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
     _chewieController = null;
     _videoController = null;
     _lastNotifiedPlaying = null;
+    _introSkipped = false;
+    _recapSkipped = false;
+    _outroTriggered = false;
+    _completionReported = false;
   }
 
   void _handleMediaAction(String action) {
@@ -206,6 +218,18 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
       return;
     }
     final outroStart = widget.outroStart;
+    final recapStart = widget.recapStart;
+    final recapEnd = widget.recapEnd;
+    if (!_recapSkipped &&
+        recapStart != null &&
+        recapEnd != null &&
+        recapEnd > recapStart &&
+        controller.value.position >= recapStart &&
+        controller.value.position < recapEnd) {
+      _recapSkipped = true;
+      controller.seekTo(recapEnd);
+      return;
+    }
     if (!_outroTriggered &&
         outroStart != null &&
         outroStart > Duration.zero &&
@@ -295,6 +319,34 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
         deviceOrientationsAfterFullScreen: const [DeviceOrientation.portraitUp],
         allowMuting: true,
         showControls: true,
+        showSubtitles: widget.subtitles.isNotEmpty,
+        subtitle: Subtitles([
+          for (var index = 0; index < widget.subtitles.length; index++)
+            Subtitle(
+              index: index,
+              start: widget.subtitles[index].start,
+              end: widget.subtitles[index].end,
+              text: widget.subtitles[index].text,
+            ),
+        ]),
+        subtitleBuilder: (context, subtitle) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(
+              alpha: StorageService().getSubtitleBackgroundOpacity(),
+            ),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Text(
+            subtitle.toString(),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 16 * StorageService().getSubtitleScale(),
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
         playbackSpeeds: const [0.5, 0.75, 1.0, 1.25, 1.5, 2.0],
         materialProgressColors: ChewieProgressColors(
           playedColor: AppTheme.ytRed,

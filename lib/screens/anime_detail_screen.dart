@@ -113,6 +113,16 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   ) async {
     final detail = _detail;
     if (detail == null || episodes.isEmpty) return;
+    final episodeIds = episodes.map((episode) => episode.episodeId).toSet();
+    final previous = _storage
+        .getHistory()
+        .where(
+          (item) =>
+              item.provider == widget.item.provider &&
+              item.animeId == widget.item.animeId &&
+              episodeIds.contains(item.episodeId),
+        )
+        .toList();
     await _storage.markEpisodesWatchedBulk(
       animeId: widget.item.animeId,
       animeTitle: detail.title,
@@ -129,6 +139,17 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
           watched
               ? '${episodes.length} episode ditandai selesai.'
               : 'Progress ${episodes.length} episode direset.',
+        ),
+        action: SnackBarAction(
+          label: 'Urungkan',
+          onPressed: () async {
+            await _storage.restoreSeriesHistory(
+              widget.item.provider,
+              widget.item.animeId,
+              previous,
+            );
+            if (mounted) setState(() {});
+          },
         ),
       ),
     );
@@ -225,6 +246,10 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
           }
           _isLoading = false;
         });
+        await _storage.markEpisodesSeen(
+          widget.item.provider,
+          widget.item.animeId,
+        );
       }
     } catch (e) {
       if (mounted) {

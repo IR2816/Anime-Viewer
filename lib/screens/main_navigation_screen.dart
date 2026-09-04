@@ -30,6 +30,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   final _apiService = AnimeApiService();
   bool _requestGateDialogVisible = false;
   bool _sessionRestoreOffered = false;
+  String? _dismissedMiniEpisode;
 
   @override
   void initState() {
@@ -81,9 +82,29 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   void _onStorageChange() {
     final prov = _storage.getSelectedProvider();
-    if (prov != _currentProvider && mounted) {
-      setState(() => _currentProvider = prov);
-    }
+    if (!mounted) return;
+    setState(() {
+      if (prov != _currentProvider) _currentProvider = prov;
+      final latest = _storage.getHistory().firstOrNull;
+      if (latest != null && latest.episodeId != _dismissedMiniEpisode) {
+        _dismissedMiniEpisode = null;
+      }
+    });
+  }
+
+  void _openMiniResume(WatchHistoryItem item) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => WatchScreen(
+          episodeSlug: item.episodeId,
+          animeTitle: item.animeTitle,
+          poster: item.poster,
+          animeSlug: item.animeId,
+          provider: item.provider,
+        ),
+      ),
+    );
   }
 
   void _onProviderChanged(String newProvider) {
@@ -267,25 +288,107 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final unfinished = _storage.getHistory().where((item) => !item.isCompleted);
+    final miniItem = unfinished.isEmpty ? null : unfinished.first;
     return Scaffold(
       backgroundColor: AppTheme.ytBackground,
       appBar: YtHeader(
         currentProvider: _currentProvider,
         onProviderChanged: _onProviderChanged,
       ),
-      body: IndexedStack(
-        index: _currentTabIndex,
+      body: Stack(
         children: [
-          HomeScreen(provider: _currentProvider),
-          ExploreScreen(
-            provider: _currentProvider,
-            isActive: _currentTabIndex == 1,
+          Padding(
+            padding: EdgeInsets.only(
+              bottom:
+                  miniItem != null &&
+                      miniItem.episodeId != _dismissedMiniEpisode
+                  ? 62
+                  : 0,
+            ),
+            child: IndexedStack(
+              index: _currentTabIndex,
+              children: [
+                HomeScreen(provider: _currentProvider),
+                ExploreScreen(
+                  provider: _currentProvider,
+                  isActive: _currentTabIndex == 1,
+                ),
+                SubscriptionsScreen(onExploreTap: () => _selectTab(1)),
+                LibraryScreen(
+                  currentProvider: _currentProvider,
+                  onProviderChanged: _onProviderChanged,
+                ),
+              ],
+            ),
           ),
-          SubscriptionsScreen(onExploreTap: () => _selectTab(1)),
-          LibraryScreen(
-            currentProvider: _currentProvider,
-            onProviderChanged: _onProviderChanged,
-          ),
+          if (miniItem != null && miniItem.episodeId != _dismissedMiniEpisode)
+            Positioned(
+              left: 10,
+              right: 10,
+              bottom: 8,
+              child: Material(
+                elevation: 10,
+                color: AppTheme.ytSurfaceElevated,
+                borderRadius: BorderRadius.circular(16),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => _openMiniResume(miniItem),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          const SizedBox(
+                            width: 48,
+                            height: 48,
+                            child: Icon(
+                              Icons.play_arrow_rounded,
+                              color: AppTheme.ytRed,
+                            ),
+                          ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  miniItem.episodeTitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  'Lanjut ${(miniItem.progress * 100).round()}% • tersimpan lokal',
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    color: AppTheme.ytTextSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Tutup pemutar mini',
+                            onPressed: () => setState(
+                              () => _dismissedMiniEpisode = miniItem.episodeId,
+                            ),
+                            icon: const Icon(Icons.close_rounded),
+                          ),
+                        ],
+                      ),
+                      LinearProgressIndicator(
+                        value: miniItem.progress.clamp(0.0, 1.0),
+                        minHeight: 2,
+                        color: AppTheme.ytRed,
+                        backgroundColor: AppTheme.ytBorder,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
       bottomNavigationBar: YtBottomNav(

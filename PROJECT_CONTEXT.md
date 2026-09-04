@@ -1,5 +1,24 @@
 # Konteks Proyek: AnimeTube
 
+## Update v1.21.0 (2026-09-03)
+
+- Tracking lokal kini mencakup bookmark posisi per episode, statistik waktu
+  tonton, undo untuk perubahan status seluruh seri, serta badge episode baru.
+  Badge dihitung hanya ketika snapshot detail yang memang dimuat pengguna
+  berubah; fitur ini tidak melakukan polling atau request tambahan.
+- Beranda membaca urutan lokal untuk Lanjut Nonton, Pilihan Minggu Ini, dan
+  Rilis Terbaru. Tab Anda menyediakan editor drag-and-drop. Root aplikasi juga
+  menampilkan dock lanjut nonton dari riwayat terbaru; dock melanjutkan progress
+  lokal tetapi provider dapat memuat ulang stream.
+- Player native mendukung bookmark waktu, marker rentang recap selain OP/ED,
+  dan impor subtitle SRT/VTT lewat document picker Android. Ukuran, delay, dan
+  opacity subtitle disimpan melalui `StorageService`; subtitle tidak diunggah.
+- Preferensi aksesibilitas baru: kontras tinggi, pengurangan animasi, dan target
+  sentuh besar. Schema penyimpanan naik ke versi 3.
+- Koleksi menampilkan episode baru dan mendukung swipe hapus + Urungkan.
+  Penjadwalan berbasis kondisi tetap memakai `requiresWiFi`; plugin saat ini
+  tidak menjamin jadwal jam/charging sehingga UI tidak memalsukan opsi itu.
+
 ## Update v1.20.0 (2026-09-02)
 
 - Header utama AnimeTube sekarang konsisten pada keempat tab, termasuk Profil,
@@ -211,7 +230,7 @@ Pencarian hanya mengirim request setelah pengguna menekan tombol cari/submit dan
 
 Feed Beranda memakai infinite scroll hibrida. Sepuluh item dari respons yang sudah tersedia dibuka per batch tanpa request jaringan. Setelah seluruh batch lokal habis, hanya provider dengan `{page}` pada `homePathTemplate` atau `homePaginationPathTemplate` khusus yang boleh meminta halaman berikutnya, satu request pada satu waktu, tanpa prefetch dan tanpa `forceRefresh`. Nekopoi melanjutkan respons Home melalui `/anime/nekopoi/latest-hentai?page={page}` karena endpoint Home-nya sendiri tidak menerima halaman. Provider tanpa pagination Home berhenti secara lokal dan tidak boleh mengulang URL halaman pertama. Respons halaman baru wajib dideduplikasi dengan identitas provider + ID.
 
-`StorageService` adalah singleton `ChangeNotifier`. Key yang dipakai mencakup schema version, koleksi, folder koleksi, riwayat (maksimal 50), Watch Later, antrean, Like beserta metadata, provider aktif, riwayat pencarian (maksimal 20), pengakuan konten dewasa/rate limit, state navigasi/route terakhir, preferensi player/download/data saver/aksesibilitas/privasi/media notification, marker OP/ED, snapshot detail, path download publik, dan error validasi per task. Identitas koleksi, Watch Later, antrean, riwayat, folder, snapshot, marker, serta like harus merupakan kombinasi provider + ID. Like baru memakai format `provider::episodeId`; like lama tanpa prefix tetap dibaca sebagai Otakudesu agar preferensi lama aman.
+`StorageService` adalah singleton `ChangeNotifier`. Key yang dipakai mencakup schema version, koleksi, folder koleksi, riwayat (maksimal 50), bookmark waktu (maksimal 200), Watch Later, antrean, Like beserta metadata, provider aktif, riwayat pencarian (maksimal 20), pengakuan konten dewasa/rate limit, state navigasi/route terakhir, urutan Beranda, badge episode baru, preferensi player/subtitle/download/data saver/aksesibilitas/privasi/media notification, marker OP/recap/ED, snapshot detail, path download publik, dan error validasi per task. Identitas koleksi, Watch Later, antrean, riwayat, bookmark, folder, snapshot, marker, serta like harus merupakan kombinasi provider + ID. Like baru memakai format `provider::episodeId`; like lama tanpa prefix tetap dibaca sebagai Otakudesu agar preferensi lama aman.
 
 Backup lokal memakai envelope `animetube-local-backup` versi 1 dan dapat disalin/dipulihkan melalui clipboard atau file `.animetube-backup` dari tab Anda. File Android dibaca/ditulis melalui document picker dengan batas 8 MB. Restore mengganti data lokal setelah konfirmasi, memvalidasi format/versi, membatasi panjang history/search/folder, dan tidak menyertakan credential, cache API, snapshot detail, file download, route sementara, maupun timestamp limiter.
 

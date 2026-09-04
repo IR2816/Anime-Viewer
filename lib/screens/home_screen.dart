@@ -404,6 +404,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final sectionOrder = _selectedCategory == 'Semua'
+        ? StorageService().getHomeSectionOrder()
+        : const <String>['feed'];
     return Column(
       children: [
         // YouTube Filter Chips Bar
@@ -469,129 +472,145 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     children: [
                       if (_selectedCategory == 'Semua')
                         _HomeWelcomeBanner(provider: widget.provider),
-
-                      if (_selectedCategory == 'Semua')
-                        ContinueWatchingShelf(items: _continueWatching),
-
-                      // YouTube Shorts / Spotlight shelf on 'Semua' or 'Populer'
-                      if (_selectedCategory == 'Semua' &&
-                          _shortsList.isNotEmpty)
-                        ShortsShelf(
-                          items: _shortsList,
-                          title: 'Pilihan Minggu Ini',
-                        ),
-
-                      // Section Title
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 18, 14, 12),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                      for (final section in sectionOrder)
+                        ...switch (section) {
+                          'continue' => <Widget>[
+                            ContinueWatchingShelf(items: _continueWatching),
+                          ],
+                          'spotlight' => <Widget>[
+                            if (_shortsList.isNotEmpty)
+                              ShortsShelf(
+                                items: _shortsList,
+                                title: 'Pilihan Minggu Ini',
+                              ),
+                          ],
+                          'feed' => <Widget>[
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                14,
+                                18,
+                                14,
+                                12,
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
-                                  Text(
-                                    _selectedCategory == 'Semua'
-                                        ? 'Baru Dirilis'
-                                        : _selectedCategory,
-                                    style: const TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppTheme.ytTextPrimary,
-                                      letterSpacing: -0.45,
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          _selectedCategory == 'Semua'
+                                              ? 'Baru Dirilis'
+                                              : _selectedCategory,
+                                          style: const TextStyle(
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppTheme.ytTextPrimary,
+                                            letterSpacing: -0.45,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          'Dari ${AnimeProviders.byId(widget.provider).name}',
+                                          style: const TextStyle(
+                                            fontSize: 10,
+                                            color: AppTheme.ytTextTertiary,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    'Dari ${AnimeProviders.byId(widget.provider).name}',
-                                    style: const TextStyle(
-                                      fontSize: 10,
-                                      color: AppTheme.ytTextTertiary,
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 9,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.ytChipBackground,
+                                      borderRadius: BorderRadius.circular(9),
+                                    ),
+                                    child: Text(
+                                      '${_visibleItems.length}/${_filteredList.length} judul',
+                                      style: const TextStyle(
+                                        fontSize: 9,
+                                        color: AppTheme.ytTextSecondary,
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
                                   ),
                                 ],
                               ),
                             ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                                vertical: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppTheme.ytChipBackground,
-                                borderRadius: BorderRadius.circular(9),
-                              ),
-                              child: Text(
-                                '${_visibleItems.length}/${_filteredList.length} judul',
-                                style: const TextStyle(
-                                  fontSize: 9,
-                                  color: AppTheme.ytTextSecondary,
-                                  fontWeight: FontWeight.w700,
+                            if (_filteredList.isNotEmpty)
+                              ..._visibleItems.map(
+                                (item) => AnimeVideoCard(item: item),
+                              )
+                            else
+                              const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 40),
+                                child: Center(
+                                  child: Text(
+                                    'Tidak ada anime pada kategori ini.',
+                                    style: TextStyle(
+                                      color: AppTheme.ytTextSecondary,
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
+                            if (_isLoadingMore)
+                              const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 24),
+                                child: Center(
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
+                              )
+                            else if (_loadMoreError != null)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  20,
+                                  8,
+                                  20,
+                                  24,
+                                ),
+                                child: Column(
+                                  children: [
+                                    Text(
+                                      'Halaman berikutnya belum termuat. Data yang sudah ada tetap aman.',
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        color: AppTheme.ytTextSecondary,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                    TextButton(
+                                      onPressed: _loadNextPage,
+                                      child: const Text('Coba lagi'),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            else if (_filteredList.isNotEmpty &&
+                                _visibleItemCount >= _filteredList.length &&
+                                (!_supportsRemotePagination || !_hasMoreRemote))
+                              const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 24),
+                                child: Center(
+                                  child: Text(
+                                    'Semua rilisan yang tersedia sudah ditampilkan.',
+                                    style: TextStyle(
+                                      color: AppTheme.ytTextTertiary,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ),
+                              ),
                           ],
-                        ),
-                      ),
-
-                      // Video Cards Feed
-                      if (_filteredList.isNotEmpty)
-                        ..._visibleItems.map(
-                          (item) => AnimeVideoCard(item: item),
-                        )
-                      else
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 40),
-                          child: Center(
-                            child: Text(
-                              'Tidak ada anime pada kategori ini.',
-                              style: TextStyle(color: AppTheme.ytTextSecondary),
-                            ),
-                          ),
-                        ),
-                      if (_isLoadingMore)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 24),
-                          child: Center(
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        )
-                      else if (_loadMoreError != null)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-                          child: Column(
-                            children: [
-                              Text(
-                                'Halaman berikutnya belum termuat. Data yang sudah ada tetap aman.',
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  color: AppTheme.ytTextSecondary,
-                                  fontSize: 11,
-                                ),
-                              ),
-                              TextButton(
-                                onPressed: _loadNextPage,
-                                child: const Text('Coba lagi'),
-                              ),
-                            ],
-                          ),
-                        )
-                      else if (_filteredList.isNotEmpty &&
-                          _visibleItemCount >= _filteredList.length &&
-                          (!_supportsRemotePagination || !_hasMoreRemote))
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 24),
-                          child: Center(
-                            child: Text(
-                              'Semua rilisan yang tersedia sudah ditampilkan.',
-                              style: TextStyle(
-                                color: AppTheme.ytTextTertiary,
-                                fontSize: 11,
-                              ),
-                            ),
-                          ),
-                        ),
+                          _ => const <Widget>[],
+                        },
                     ],
                   ),
           ),

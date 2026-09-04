@@ -14,12 +14,14 @@ class AnimeVideoCard extends StatelessWidget {
   final AnimeItem item;
   final VoidCallback? onTap;
   final bool openAsSavedSeries;
+  final String? badgeLabel;
 
   const AnimeVideoCard({
     super.key,
     required this.item,
     this.onTap,
     this.openAsSavedSeries = false,
+    this.badgeLabel,
   });
 
   void _openDetail(BuildContext context) {
@@ -356,6 +358,32 @@ class AnimeVideoCard extends StatelessWidget {
                         ),
                       ),
                     ),
+                    if (badgeLabel?.trim().isNotEmpty == true)
+                      Positioned(
+                        top: 8,
+                        right: 8,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppTheme.ytRed,
+                            borderRadius: BorderRadius.circular(10),
+                            boxShadow: const [
+                              BoxShadow(color: Colors.black45, blurRadius: 8),
+                            ],
+                          ),
+                          child: Text(
+                            badgeLabel!,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
