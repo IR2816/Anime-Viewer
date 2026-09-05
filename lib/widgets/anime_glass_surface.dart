@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import '../services/storage_service.dart';
 
 /// Reusable glass surface for AnimeTube chrome and prominent panels.
 /// Keep blur disabled for long scrolling lists to avoid excessive GPU work.
@@ -34,11 +35,20 @@ class AnimeGlassSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final highContrast = StorageService().getHighContrastEnabled();
+    final effectiveBlur =
+        highContrast || MediaQuery.disableAnimationsOf(context)
+        ? 0.0
+        : blurSigma;
     final content = DecoratedBox(
       decoration: BoxDecoration(
-        color: color,
+        color: highContrast
+            ? AppTheme.ytSurfaceElevated.withValues(alpha: 1)
+            : color,
         borderRadius: borderRadius,
-        border: border ?? Border.all(color: AppTheme.glassBorder, width: 0.8),
+        border: highContrast
+            ? Border.all(color: AppTheme.ytTextSecondary)
+            : border ?? Border.all(color: AppTheme.glassBorder, width: 0.8),
         boxShadow: boxShadow,
       ),
       child: padding == null ? child : Padding(padding: padding!, child: child),
@@ -49,10 +59,13 @@ class AnimeGlassSurface extends StatelessWidget {
       child: SizedBox(
         width: width,
         height: height,
-        child: blurSigma <= 0
+        child: effectiveBlur <= 0
             ? content
             : BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+                filter: ImageFilter.blur(
+                  sigmaX: effectiveBlur,
+                  sigmaY: effectiveBlur,
+                ),
                 child: content,
               ),
       ),

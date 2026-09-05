@@ -23,6 +23,7 @@ class WatchScreen extends StatefulWidget {
   final String poster;
   final String? animeSlug;
   final String provider;
+  final Duration? startPosition;
 
   const WatchScreen({
     super.key,
@@ -31,6 +32,7 @@ class WatchScreen extends StatefulWidget {
     required this.poster,
     this.animeSlug,
     this.provider = 'otakudesu',
+    this.startPosition,
   });
 
   @override
@@ -98,6 +100,7 @@ class _WatchScreenState extends State<WatchScreen> with WidgetsBindingObserver {
   }
 
   Duration get _smartResumePosition {
+    if (widget.startPosition != null) return widget.startPosition!;
     final history = _initialHistory;
     if (history == null || history.isCompleted) return Duration.zero;
     final watched = history.watchedDurationSeconds;
@@ -643,6 +646,17 @@ class _WatchScreenState extends State<WatchScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _importLocalSubtitle() async {
+    final url = _currentStreamUrl;
+    if (url == null || !ImageHelper.isDirectStreamUrl(url)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Pilih server video langsung untuk memakai subtitle lokal.',
+          ),
+        ),
+      );
+      return;
+    }
     final contents = await SubtitleFileService.pickText();
     if (!mounted || contents == null) return;
     final cues = SubtitleFileService.parse(
@@ -658,14 +672,6 @@ class _WatchScreenState extends State<WatchScreen> with WidgetsBindingObserver {
       return;
     }
     setState(() => _localSubtitles = cues);
-    // Controller native perlu dibuat ulang agar Chewie memuat trek subtitle.
-    final url = _currentStreamUrl;
-    if (url != null) {
-      setState(() => _currentStreamUrl = null);
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() => _currentStreamUrl = url);
-      });
-    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('${cues.length} baris subtitle lokal dimuat.')),
     );

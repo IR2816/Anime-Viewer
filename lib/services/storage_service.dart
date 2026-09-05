@@ -248,12 +248,16 @@ class StorageService extends ChangeNotifier {
   Future<void> restoreSeriesHistory(
     String provider,
     String animeId,
-    List<WatchHistoryItem> previous,
-  ) async {
+    List<WatchHistoryItem> previous, {
+    Set<String>? episodeIds,
+  }) async {
     if (!_isInitialized) await init();
     final history = getHistory()
       ..removeWhere(
-        (item) => item.provider == provider && item.animeId == animeId,
+        (item) =>
+            item.provider == provider &&
+            item.animeId == animeId &&
+            (episodeIds == null || episodeIds.contains(item.episodeId)),
       )
       ..insertAll(0, previous);
     await _prefs.setStringList(

@@ -147,6 +147,7 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
               widget.item.provider,
               widget.item.animeId,
               previous,
+              episodeIds: episodeIds,
             );
             if (mounted) setState(() {});
           },

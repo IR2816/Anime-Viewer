@@ -301,27 +301,36 @@ class AnimeVideoCard extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    CachedNetworkImage(
-                      imageUrl: ImageHelper.getProxiedUrl(item.poster),
-                      fit: BoxFit.cover,
-                      placeholder: (_, _) => Container(
+                    if (item.poster.trim().isEmpty)
+                      const ColoredBox(
                         color: AppTheme.ytSurfaceElevated,
-                        child: const Center(
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: AppTheme.ytRed,
+                        child: Icon(
+                          Icons.movie_outlined,
+                          color: AppTheme.ytTextTertiary,
+                        ),
+                      )
+                    else
+                      CachedNetworkImage(
+                        imageUrl: ImageHelper.getProxiedUrl(item.poster),
+                        fit: BoxFit.cover,
+                        placeholder: (_, _) => Container(
+                          color: AppTheme.ytSurfaceElevated,
+                          child: const Center(
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppTheme.ytRed,
+                            ),
+                          ),
+                        ),
+                        errorWidget: (_, _, _) => Container(
+                          color: AppTheme.ytSurfaceElevated,
+                          child: const Icon(
+                            Icons.movie_outlined,
+                            color: AppTheme.ytTextTertiary,
+                            size: 32,
                           ),
                         ),
                       ),
-                      errorWidget: (_, _, _) => Container(
-                        color: AppTheme.ytSurfaceElevated,
-                        child: const Icon(
-                          Icons.movie_outlined,
-                          color: AppTheme.ytTextTertiary,
-                          size: 32,
-                        ),
-                      ),
-                    ),
                     const DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(

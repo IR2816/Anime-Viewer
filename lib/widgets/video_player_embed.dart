@@ -119,6 +119,23 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
     if (oldWidget.pauseSignal != widget.pauseSignal) {
       _pausePlayback();
     }
+    if (oldWidget.subtitles != widget.subtitles) {
+      final previous = _chewieController;
+      _chewieController = previous?.copyWith(
+        autoPlay: _videoController?.value.isPlaying ?? false,
+        showSubtitles: widget.subtitles.isNotEmpty,
+        subtitle: Subtitles([
+          for (var index = 0; index < widget.subtitles.length; index++)
+            Subtitle(
+              index: index,
+              start: widget.subtitles[index].start,
+              end: widget.subtitles[index].end,
+              text: widget.subtitles[index].text,
+            ),
+        ]),
+      );
+      previous?.dispose();
+    }
   }
 
   Future<void> _pausePlayback() async {
@@ -893,7 +910,10 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Chewie(controller: _chewieController!),
+                Chewie(
+                  key: ObjectKey(_chewieController),
+                  controller: _chewieController!,
+                ),
                 if (_gestureFeedback != null)
                   Center(
                     child: Container(

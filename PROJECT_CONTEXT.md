@@ -1,5 +1,20 @@
 # Konteks Proyek: AnimeTube
 
+## Update v1.22.0 (2026-09-05)
+
+- Koleksi memakai daftar sliver lazy dengan pencarian lokal, filter provider,
+  episode baru, dan urutan A–Z. Folder dapat diakses walaupun subscription kosong.
+- Swipe dalam folder hanya menghapus keanggotaan folder; Undo tidak boleh
+  mengubah subscription utama. Penghapusan folder meminta konfirmasi.
+- Undo status episode massal hanya memulihkan ID episode yang terkena aksi.
+- Bookmark meneruskan startPosition eksplisit ke WatchScreen, mengungguli smart
+  resume. Kemampuan seek tetap bergantung pada akses timeline provider.
+- Impor subtitle mengganti kontrol Chewie sambil mempertahankan controller
+  video, posisi, dan status putar. Hanya server native yang menerima impor.
+- Glass menjadi opaque dan bergaris lebih jelas dalam mode kontras tinggi;
+  reduce motion juga menonaktifkan blur. Poster kosong memakai placeholder
+  langsung tanpa permintaan gambar.
+
 ## Update v1.21.0 (2026-09-03)
 
 - Tracking lokal kini mencakup bookmark posisi per episode, statistik waktu

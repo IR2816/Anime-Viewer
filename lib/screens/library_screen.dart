@@ -259,7 +259,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   _ProfileStat(
                     icon: Icons.schedule_rounded,
                     value: _formatDuration(seconds),
-                    label: 'waktu tonton',
+                    label: 'posisi tercatat',
                   ),
                   _ProfileStat(
                     icon: Icons.play_circle_outline,
@@ -344,6 +344,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                   MaterialPageRoute(
                                     builder: (_) => WatchScreen(
                                       episodeSlug: item.episodeId,
+                                      startPosition: Duration(
+                                        seconds: item.positionSeconds,
+                                      ),
                                       animeTitle: item.animeTitle,
                                       poster: item.poster,
                                       animeSlug: item.animeId,
@@ -1925,7 +1928,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'AnimeTube App v1.21.0',
+                'AnimeTube App v1.22.0',
                 style: TextStyle(fontSize: 12, color: AppTheme.ytTextTertiary),
               ),
               SizedBox(height: 2),

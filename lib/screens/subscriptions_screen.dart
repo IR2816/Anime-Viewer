@@ -1,356 +1,383 @@
 import 'package:flutter/material.dart';
-import 'package:cached_network_image/cached_network_image.dart';
+import '../models/anime_model.dart';
+import '../models/anime_provider.dart';
 import '../theme/app_theme.dart';
 import '../services/storage_service.dart';
 import '../widgets/anime_video_card.dart';
-import 'anime_detail_screen.dart';
-import '../utils/image_helper.dart';
 
 class SubscriptionsScreen extends StatefulWidget {
   final VoidCallback? onExploreTap;
-
   const SubscriptionsScreen({super.key, this.onExploreTap});
-
   @override
   State<SubscriptionsScreen> createState() => _SubscriptionsScreenState();
 }
 
 class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
   final _storage = StorageService();
-  String? _selectedFolder;
+  final _search = TextEditingController();
+  String? _folder;
+  String? _provider;
+  bool _alphabetical = false;
+  bool _newOnly = false;
 
   @override
   void initState() {
     super.initState();
-    _storage.addListener(_onStorageUpdate);
+    _storage.addListener(_update);
+  }
+
+  void _update() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
-    _storage.removeListener(_onStorageUpdate);
+    _storage.removeListener(_update);
+    _search.dispose();
     super.dispose();
   }
 
-  void _onStorageUpdate() {
-    if (mounted) setState(() {});
-  }
-
   Future<void> _createFolder() async {
-    final controller = TextEditingController();
+    var draft = '';
     final name = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Folder koleksi baru'),
+      builder: (context) => AlertDialog(
+        title: const Text('Folder baru'),
         content: TextField(
-          controller: controller,
           autofocus: true,
           maxLength: 30,
-          decoration: const InputDecoration(hintText: 'Contoh: Favorit Isekai'),
-          onSubmitted: (value) => Navigator.pop(dialogContext, value),
+          onChanged: (value) => draft = value,
+          decoration: const InputDecoration(hintText: 'Contoh: Akhir pekan'),
+          onSubmitted: (value) => Navigator.pop(context, value),
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
+            onPressed: () => Navigator.pop(context),
             child: const Text('Batal'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            onPressed: () => Navigator.pop(context, draft),
             child: const Text('Buat'),
           ),
         ],
       ),
     );
-    controller.dispose();
     if (name == null || name.trim().isEmpty) return;
     await _storage.createCollectionFolder(name);
-    if (mounted) setState(() => _selectedFolder = name.trim());
+    if (mounted) setState(() => _folder = name.trim());
+  }
+
+  Future<void> _deleteFolder(String name) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Hapus folder "$name"?'),
+        content: const Text('Anime yang diikuti tetap ada di koleksi utama.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Hapus folder'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await _storage.deleteCollectionFolder(name);
+    if (mounted) setState(() => _folder = null);
+  }
+
+  Future<void> _remove(AnimeItem item, String? folder) async {
+    if (folder == null) {
+      if (_storage.isSubscribed(item.animeId, provider: item.provider)) {
+        await _storage.toggleSubscription(item);
+      }
+    } else {
+      await _storage.toggleItemInCollectionFolder(folder, item);
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          folder == null
+              ? 'Anime dihapus dari koleksi.'
+              : 'Anime dikeluarkan dari folder.',
+        ),
+        action: SnackBarAction(
+          label: 'Urungkan',
+          onPressed: () async {
+            if (folder == null) {
+              if (!_storage.isSubscribed(
+                item.animeId,
+                provider: item.provider,
+              )) {
+                await _storage.toggleSubscription(item);
+              }
+            } else {
+              final items = _storage.getCollectionFolders()[folder];
+              if (items != null &&
+                  !items.any(
+                    (saved) =>
+                        saved.animeId == item.animeId &&
+                        saved.provider == item.provider,
+                  )) {
+                await _storage.toggleItemInCollectionFolder(folder, item);
+              }
+            }
+          },
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final subs = _storage.getSubscriptions();
+    final subscriptions = _storage.getSubscriptions();
     final folders = _storage.getCollectionFolders();
-    if (_selectedFolder != null && !folders.containsKey(_selectedFolder)) {
-      _selectedFolder = null;
-    }
-    final visibleItems = _selectedFolder == null
-        ? subs
-        : folders[_selectedFolder] ?? const [];
-
-    if (subs.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  color: AppTheme.ytSurfaceElevated,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.subscriptions_outlined,
-                  size: 64,
-                  color: AppTheme.ytRed,
-                ),
-              ),
-              const SizedBox(height: 20),
-              const Text(
-                'Belum Ada Anime yang Diikuti',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.ytTextPrimary,
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Ikuti anime favorit Anda untuk mendapatkan notifikasi episode terbaru dan akses cepat di sini.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 13,
-                  color: AppTheme.ytTextSecondary,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 24),
-              ElevatedButton.icon(
-                onPressed: widget.onExploreTap,
-                icon: const Icon(Icons.explore),
-                label: const Text('Jelajahi Anime Sekarang'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppTheme.ytRed,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 20,
-                    vertical: 12,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+    final selectedFolder = folders.containsKey(_folder) ? _folder : null;
+    final source = selectedFolder == null
+        ? subscriptions
+        : folders[selectedFolder]!;
+    final providers = source.map((item) => item.provider).toSet().toList()
+      ..sort();
+    final query = _search.text.trim().toLowerCase();
+    final items = source
+        .where(
+          (item) =>
+              item.title.toLowerCase().contains(query) &&
+              (_provider == null || item.provider == _provider) &&
+              (!_newOnly ||
+                  _storage.getNewEpisodeCount(item.provider, item.animeId) > 0),
+        )
+        .toList();
+    if (_alphabetical) {
+      items.sort(
+        (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
       );
     }
 
-    return ListView(
-      children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 2),
-          child: Row(
-            children: [
-              ChoiceChip(
-                label: Text('Semua (${subs.length})'),
-                selected: _selectedFolder == null,
-                onSelected: (_) => setState(() => _selectedFolder = null),
-              ),
-              for (final entry in folders.entries) ...[
-                const SizedBox(width: 7),
-                InputChip(
-                  label: Text('${entry.key} (${entry.value.length})'),
-                  selected: _selectedFolder == entry.key,
-                  onSelected: (_) =>
-                      setState(() => _selectedFolder = entry.key),
-                  onDeleted: () async {
-                    await _storage.deleteCollectionFolder(entry.key);
-                    if (mounted && _selectedFolder == entry.key) {
-                      setState(() => _selectedFolder = null);
-                    }
-                  },
+    return CustomScrollView(
+      key: const PageStorageKey('collection'),
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 12),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'RUANG ANIME KAMU',
+                  style: TextStyle(
+                    color: AppTheme.brandCyan,
+                    fontSize: 10,
+                    letterSpacing: 1.6,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Koleksi',
+                  style: TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.8,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '${subscriptions.length} anime diikuti · ${folders.length} folder',
+                  style: const TextStyle(color: AppTheme.ytTextSecondary),
+                ),
+                const SizedBox(height: 20),
+                TextField(
+                  controller: _search,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    hintText: 'Cari di koleksi ini',
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    suffixIcon: query.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Bersihkan pencarian',
+                            icon: const Icon(Icons.close),
+                            onPressed: () => setState(() => _search.clear()),
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('Semua'),
+                      selected: selectedFolder == null,
+                      onSelected: (_) => setState(() {
+                        _folder = null;
+                        _provider = null;
+                      }),
+                    ),
+                    for (final entry in folders.entries)
+                      InputChip(
+                        label: Text('${entry.key} (${entry.value.length})'),
+                        selected: selectedFolder == entry.key,
+                        onSelected: (_) => setState(() {
+                          _folder = entry.key;
+                          _provider = null;
+                        }),
+                        onDeleted: () => _deleteFolder(entry.key),
+                      ),
+                    ActionChip(
+                      label: const Text('Folder baru'),
+                      avatar: const Icon(
+                        Icons.create_new_folder_outlined,
+                        size: 18,
+                      ),
+                      onPressed: _createFolder,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    FilterChip(
+                      label: const Text('Episode baru'),
+                      selected: _newOnly,
+                      onSelected: (value) => setState(() => _newOnly = value),
+                    ),
+                    FilterChip(
+                      label: const Text('Judul A–Z'),
+                      selected: _alphabetical,
+                      onSelected: (value) =>
+                          setState(() => _alphabetical = value),
+                    ),
+                    PopupMenuButton<String>(
+                      tooltip: 'Filter sumber',
+                      initialValue: _provider ?? '',
+                      onSelected: (value) => setState(
+                        () => _provider = value.isEmpty ? null : value,
+                      ),
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(
+                          value: '',
+                          child: Text('Semua sumber'),
+                        ),
+                        for (final provider in providers)
+                          PopupMenuItem(
+                            value: provider,
+                            child: Text(AnimeProviders.byId(provider).name),
+                          ),
+                      ],
+                      child: Chip(
+                        avatar: const Icon(Icons.tune_rounded, size: 18),
+                        label: Text(
+                          _provider == null
+                              ? 'Semua sumber'
+                              : AnimeProviders.byId(_provider!).name,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  '${items.length} anime · geser ke kiri untuk menghapus',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppTheme.ytTextSecondary,
+                  ),
                 ),
               ],
-              const SizedBox(width: 7),
-              ActionChip(
-                avatar: const Icon(Icons.create_new_folder_outlined, size: 17),
-                label: const Text('Folder baru'),
-                onPressed: _createFolder,
-              ),
-            ],
-          ),
-        ),
-        // Top Avatar Shelf (YouTube Subscriptions Bar)
-        Container(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          decoration: const BoxDecoration(
-            border: Border(
-              bottom: BorderSide(color: AppTheme.ytBorder, width: 0.5),
             ),
           ),
-          child: SizedBox(
-            height: 88,
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              itemCount: subs.length,
-              itemBuilder: (context, index) {
-                final item = subs[index];
-                final newCount = _storage.getNewEpisodeCount(
-                  item.provider,
-                  item.animeId,
-                );
-                return Container(
-                  width: 68,
-                  margin: const EdgeInsets.symmetric(horizontal: 4),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(34),
-                    onTap: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => AnimeDetailScreen(item: item),
-                        ),
-                      );
-                    },
-                    child: Column(
-                      children: [
-                        Stack(
-                          children: [
-                            CircleAvatar(
-                              radius: 28,
-                              backgroundColor: AppTheme.ytSurfaceElevated,
-                              backgroundImage: item.poster.isNotEmpty
-                                  ? CachedNetworkImageProvider(
-                                      ImageHelper.getProxiedUrl(item.poster),
-                                    )
-                                  : null,
-                              child: item.poster.isEmpty
-                                  ? Text(
-                                      item.title.isNotEmpty
-                                          ? item.title[0]
-                                          : 'A',
-                                      style: const TextStyle(
-                                        color: AppTheme.ytRed,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    )
-                                  : null,
-                            ),
-                            if (newCount > 0)
-                              Positioned(
-                                right: 0,
-                                bottom: 0,
-                                child: Container(
-                                  constraints: const BoxConstraints(
-                                    minWidth: 18,
-                                    minHeight: 18,
-                                  ),
-                                  alignment: Alignment.center,
-                                  padding: const EdgeInsets.all(3),
-                                  decoration: BoxDecoration(
-                                    color: AppTheme.ytRed,
-                                    borderRadius: BorderRadius.circular(9),
-                                    border: Border.all(
-                                      color: AppTheme.ytBackground,
-                                      width: 2,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    newCount > 9 ? '9+' : '$newCount',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 8,
-                                      fontWeight: FontWeight.w900,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          item.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: 10,
-                            color: AppTheme.ytTextPrimary,
-                          ),
-                        ),
-                      ],
+        ),
+        if (items.isEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: Column(
+                children: [
+                  const Icon(
+                    Icons.auto_stories_outlined,
+                    size: 48,
+                    color: AppTheme.brandPurple,
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    source.isEmpty
+                        ? 'Rak ini masih kosong'
+                        : 'Tidak ada anime yang cocok',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
                     ),
+                    textAlign: TextAlign.center,
                   ),
-                );
-              },
-            ),
-          ),
-        ),
-
-        // Subscriptions List Feed
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Anime yang Diikuti (Koleksi)',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.ytTextPrimary,
-                ),
-              ),
-              Text(
-                '${visibleItems.length} Seri',
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppTheme.ytTextSecondary,
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        if (visibleItems.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(32),
-            child: Center(child: Text('Folder ini masih kosong.')),
-          ),
-        ...visibleItems.map((item) {
-          final newCount = _storage.getNewEpisodeCount(
-            item.provider,
-            item.animeId,
-          );
-          return Dismissible(
-            key: ValueKey('saved-${item.provider}-${item.animeId}'),
-            direction: DismissDirection.endToStart,
-            background: Container(
-              margin: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-              padding: const EdgeInsets.only(right: 24),
-              alignment: Alignment.centerRight,
-              decoration: BoxDecoration(
-                color: AppTheme.ytRedDark,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: const Icon(Icons.delete_outline_rounded),
-            ),
-            onDismissed: (_) async {
-              final messenger = ScaffoldMessenger.of(context);
-              await _storage.toggleSubscription(item);
-              if (!mounted) return;
-              messenger.showSnackBar(
-                SnackBar(
-                  content: Text('${item.title} dihapus dari koleksi.'),
-                  action: SnackBarAction(
-                    label: 'Urungkan',
-                    onPressed: () => _storage.toggleSubscription(item),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Simpan favoritmu atau atur filter untuk menemukannya kembali.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: AppTheme.ytTextSecondary),
                   ),
+                  const SizedBox(height: 16),
+                  if (source.isEmpty)
+                    FilledButton.tonalIcon(
+                      onPressed: widget.onExploreTap,
+                      icon: const Icon(Icons.explore_outlined),
+                      label: const Text('Jelajahi anime'),
+                    )
+                  else
+                    TextButton(
+                      onPressed: () => setState(() {
+                        _search.clear();
+                        _provider = null;
+                        _newOnly = false;
+                      }),
+                      child: const Text('Reset filter'),
+                    ),
+                ],
+              ),
+            ),
+          )
+        else
+          SliverList.builder(
+            itemCount: items.length,
+            itemBuilder: (context, index) {
+              final item = items[index];
+              final count = _storage.getNewEpisodeCount(
+                item.provider,
+                item.animeId,
+              );
+              return Dismissible(
+                key: ValueKey(
+                  '$selectedFolder::${item.provider}::${item.animeId}',
+                ),
+                direction: DismissDirection.endToStart,
+                // Keep the row mounted until storage has completed its write.
+                confirmDismiss: (_) async {
+                  await _remove(item, selectedFolder);
+                  return false;
+                },
+                background: Container(
+                  alignment: Alignment.centerRight,
+                  padding: const EdgeInsets.only(right: 28),
+                  color: AppTheme.ytRedDark,
+                  child: const Icon(Icons.delete_outline),
+                ),
+                child: AnimeVideoCard(
+                  item: item,
+                  openAsSavedSeries: true,
+                  badgeLabel: count > 0 ? '$count EP BARU' : null,
                 ),
               );
             },
-            child: AnimeVideoCard(
-              item: item,
-              openAsSavedSeries: true,
-              badgeLabel: newCount > 0 ? '$newCount EP BARU' : null,
-            ),
-          );
-        }),
+          ),
+        const SliverToBoxAdapter(child: SizedBox(height: 24)),
       ],
     );
   }
