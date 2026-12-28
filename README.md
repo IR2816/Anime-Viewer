@@ -1,84 +1,115 @@
+<div align="center">
+
 # AnimeTube
 
-AnimeTube adalah aplikasi Flutter untuk mencari, menjelajahi, dan menonton anime dari beberapa provider dalam satu aplikasi. Interaksinya tetap familiar seperti aplikasi video modern, dengan identitas visual AnimeTube sendiri: dark navy, aksen coral solid, hierarchy editorial, dan kartu berbasis poster anime. Data katalog dan tautan streaming diperoleh melalui REST API; proyek ini bukan backend maupun scraper.
+**Klien Flutter modern untuk menjelajahi, melacak, menonton, dan mengunduh anime dari 13 provider dalam satu aplikasi.**
+
+![Flutter](https://img.shields.io/badge/Flutter-3.47%2B-02569B?logo=flutter&logoColor=white)
+![Dart](https://img.shields.io/badge/Dart-%3E%3D3.10.4-0175C2?logo=dart&logoColor=white)
+![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20Web-3DDC84?logo=android&logoColor=white)
+![Version](https://img.shields.io/badge/Version-1.24.0%2B35-FF4D6D)
+
+</div>
+
+---
+
+AnimeTube menggunakan antarmuka gelap bergaya editorial dengan aksen coral solid, navigasi cepat, dan tata letak berbasis poster. Seluruh data katalog serta tautan streaming diperoleh melalui REST API pihak ketiga — proyek ini **bukan** backend maupun scraper, dan tidak menyimpan akun atau data pengguna di cloud.
 
 > [!WARNING]
-> API publik memiliki batas **50 request per menit**. AnimeTube memakai batas internal yang lebih aman, yaitu **45 request per 60 detik**, cache lima menit, deduplikasi request, dan fallback cache agar tidak melakukan spam. Jangan menghapus perlindungan ini atau melakukan refresh berulang. Pelanggaran dapat memperoleh tiga peringatan sebelum ban permanen.
+> API publik memiliki batas resmi **30 request per menit** (3 peringatan sebelum **ban permanen**). AnimeTube menerapkan pelindung internal **26 request per 60 detik**, antrean FIFO maksimal 2 request aktif, deduplikasi request in-flight, cache TTL 5 menit, dan cooldown otomatis saat HTTP `429`. Jangan menghapus atau melewati mekanisme ini.
 
-## Fitur utama
+## Daftar Isi
 
-- Halaman Setelan dengan pencarian lokal, pusat penyimpanan, dan pratinjau laporan masalah aman sebelum disalin.
-- Status koleksi manual (Sedang ditonton/Selesai/Ditunda/Berhenti), filter status, serta pengingat backup lokal yang dapat ditunda tujuh hari.
-- Perpustakaan offline untuk membaca koleksi/detail tersimpan tanpa API dan membuka video unduhan. Detail tersimpan tidak berarti video sudah diunduh.
-- Pusat penyimpanan mengurutkan file terbesar dan menyediakan hapus pilihan dengan konfirmasi. Ukuran berdasarkan laporan downloader, bukan pemindaian kapasitas perangkat.
-- Beranda anime ongoing dan completed dengan feed responsif.
-- Dua belas sumber streaming yang dapat dipilih: **Otakudesu, Samehadaku, Donghua, Animasu, Anoboy, Oploverz, Anime Indo, Animekuindo, Donghub, Animekompi, Winbu**, dan **Nekopoi (18+, opsional)**.
-- Pemilih sumber berbentuk bottom sheet yang dapat dicari, dikelompokkan berdasarkan jenis konten, menampilkan kemampuan tiap sumber, dan tetap nyaman di layar kecil.
-- Pencarian terpadu untuk koleksi, history, Like, folder, antrean, video offline, dan hasil provider; request online hanya dibuat setelah tombol Cari ditekan.
-- Detail anime, daftar episode, sinopsis, genre, status, dan rekomendasi.
-- Pemutaran video di dalam aplikasi melalui native player atau WebView, tergantung jenis URL server.
-- Pemilihan server streaming dan melanjutkan posisi terakhir pada stream native.
-- Koleksi, Tonton Nanti, Like, dan riwayat tontonan yang tersimpan secara lokal.
-- Progress lokal otomatis sekitar setiap lima detik dan saat aplikasi masuk
-  background/layar tonton ditutup, dengan status Sudah dibuka, Lanjut mm:ss,
-  atau Selesai ditonton. Timeline WebView dicatat jika provider mengeksposnya.
-- Detail seri menampilkan posisi terakhir per episode; detail episode memakai
-  centang untuk selesai dan ikon jam ringkas untuk tontonan belum selesai.
-- Smart resume mengabaikan 30 detik awal, sleep timer dapat menjeda pemutaran,
-  dan player inline menyediakan kunci sentuhan untuk mencegah salah tap.
-- Status episode dapat diubah massal dari detail seri dan filter `Lanjut
-  Nonton` mengumpulkan progress yang belum selesai secara lokal.
-- Shelf **Lanjutkan Menonton** tanpa request API tambahan.
-- Backup dan restore melalui clipboard JSON atau file `.animetube-backup` Android.
-- Download Manager persisten dengan perpustakaan offline, pause/resume/retry, batas concurrency/ruang, cleanup episode selesai, dan pemutaran `content://` di dalam aplikasi.
-- Mode hemat data, pemulihan sesi terakhir, Picture-in-Picture, Privacy Shield, dan kontrol media notification Android yang opt-in.
-- Bagikan detail episode melalui clipboard.
-- Tautan unduhan dapat dibuka di browser atau disalin untuk ADM/downloader lain.
-- UI responsif untuk layar kecil dan proxy poster khusus Flutter Web untuk sumber yang terkena CORS.
+- [Fitur Utama](#fitur-utama)
+- [Daftar Provider](#daftar-provider)
+- [Download Batch & Browser Aman](#download-batch--browser-aman)
+- [Integrasi Informasi MyAnimeList (Jikan)](#integrasi-informasi-myanimelist-jikan)
+- [Menjalankan Proyek](#menjalankan-proyek)
+- [Build APK & Release Signing](#build-apk--release-signing)
+- [Struktur Proyek](#struktur-proyek)
+- [Arsitektur & Penyimpanan Lokal](#arsitektur--penyimpanan-lokal)
+- [Troubleshooting](#troubleshooting)
+- [API & Kontak Penyedia](#api--kontak-penyedia)
+- [Kredit & Catatan Legal](#kredit--catatan-legal)
 
-## Kusonime: download batch
+## Fitur Utama
 
-Kusonime menyediakan katalog terbaru, pencarian dan detail batch, bukan streaming.
-Alurnya: pilih seri → pilih kualitas/host → browser unduhan → konfirmasi di
-Download Manager. Seri bisa disimpan di Koleksi tanpa membuka episode.
-Kualitas yang tidak dicantumkan sumber ditampilkan sebagai belum diketahui.
-Untuk URL tanpa ekstensi, pilih format arsip jika diketahui; jika tidak, file
-disimpan sebagai `.bin` dan dapat diganti ekstensinya sesuai format asli.
-Arsip dibuka dengan aplikasi ekstraksi di perangkat, tidak diputar atau diekstrak
-otomatis. Dukungan host tetap bergantung pada redirect, login dan mekanisme host;
-salin link tersedia sebagai alternatif. Kategori/genre/season Kusonime belum
-diaktifkan. Tidak ada perubahan batas request API.
+### Penjelajahan & Pencarian
+- **Beranda editorial responsif** dengan banner sorotan, filter kategori, shelf **Lanjutkan Menonton**, dan shelf **Pilihan Minggu Ini** dengan aksen peringkat 1–3.
+- **13 provider yang dapat dipilih** melalui bottom sheet yang dapat dicari, dikelompokkan berdasarkan jenis konten, dan menampilkan kemampuan tiap sumber.
+- **Pencarian terkait instan (0 request API saat mengetik)** yang menggabungkan riwayat pencarian, Koleksi, Tonton Nanti, Riwayat, file offline, dan kata kunci populer dengan pemeringkatan relevansi serta highlight kata kunci.
+- Kartu aksi cepat **`Cari langsung`** dan tombol pintas **`Info MAL`** sehingga pengguna tidak harus memilih mode terlebih dahulu.
+- Tab **Eksplor** dengan Kategori, Genre, dan Jadwal Rilis mingguan yang dimuat secara lazy sesuai kebutuhan.
+
+### Pemutaran & Tracking Lokal
+- **Pemutar di dalam aplikasi** menggunakan native player (`video_player` + `chewie`, dengan opsi backend eksperimental `media_kit` di Android) dan WebView embed untuk server iframe.
+- **Smart resume** yang menyimpan progress otomatis setiap ~5 detik, mengabaikan 30 detik awal, dan melanjutkan posisi terakhir pada stream native.
+- **Sleep timer**, **kunci sentuhan player**, **autoplay episode berikutnya** dengan countdown, **Skip OP/Recap/ED** lokal per seri, serta **impor subtitle SRT/VTT** Android.
+- **Koleksi, Tonton Nanti, Folder Koleksi, Antrean Putar, Like, Bookmark waktu, dan status manual** (`Sedang ditonton`, `Selesai`, `Ditunda`, `Berhenti`) yang seluruhnya tersimpan lokal.
+- **Backup & Restore lokal** melalui file `.animetube-backup` (Android) atau salin/tempel JSON, lengkap dengan pengingat backup berkala.
+
+### Performa, Privasi & Aksesibilitas
+- **Optimasi koneksi API**: batas aman 26 req/60 detik, antrean FIFO (maks 2 request aktif), deduplikasi in-flight, pembatalan koneksi via `AbortableRequest` saat timeout, batas ukuran cache memori, dan dukungan fallback cache/snapshot detail saat offline.
+- **Perpustakaan offline** & **Pusat Penyimpanan** untuk melihat ukuran data lokal/video dan menghapus file pilihan dengan aman.
+- **Mode hemat data**, **Picture-in-Picture**, **Privacy Shield** (`FLAG_SECURE`), **kontrol media notification opt-in**, **kontras tinggi**, **pengurangan animasi**, dan target sentuh ramah aksesibilitas.
+
+## Daftar Provider
+
+| Provider | Kategori | Kemampuan Utama |
+| --- | --- | --- |
+| **Otakudesu** | Rekomendasi | Streaming, Pencarian, Jadwal, Genre, Server |
+| **Samehadaku** | Rekomendasi | Streaming, Pencarian, Jadwal, Genre, Movie |
+| **Donghua** | Rekomendasi | Streaming, Pencarian, Jadwal, Genre, Pagination |
+| **Animasu** | Anime | Streaming, Pencarian, Jadwal, Genre |
+| **Anoboy** | Anime | Streaming, Pencarian, Daftar A–Z, Genre |
+| **Oploverz** | Anime | Streaming, Pencarian, Jadwal |
+| **Anime Indo** | Anime | Streaming, Pencarian, Populer, Movie, Genre |
+| **Animekuindo** | Anime | Streaming, Pencarian, Jadwal, Top Rating, Genre |
+| **Donghub** | Donghua | Streaming, Pencarian, Populer, Movie, Jadwal |
+| **Animekompi** | Campuran | Streaming, Anime/Donghua/Tokusatsu/Live Action, Genre |
+| **Winbu** | Campuran | Streaming, Anime & Donghua, Jadwal, Genre |
+| **Nekopoi (18+)** | Dewasa (Opsional) | Membutuhkan konfirmasi usia 18+ sebelum diaktifkan |
+| **Kusonime** | Download Batch | Katalog, Pencarian, Detail & Link Batch (non-streaming) |
+
+> **Catatan:** Kuramanime (`kura`) saat ini ditandai error oleh penyedia API sehingga dinonaktifkan dari pilihan pengguna. Identitas setiap item selalu menggunakan kombinasi **provider + ID** agar data antar sumber tidak pernah tercampur.
+
+## Download Batch & Browser Aman
+
+- **Download Manager persisten (Android 8+)** dengan core adaptasi **AB Download Manager** untuk antrean FIFO, pause/resume/retry, batas concurrency/ruang kosong, filter status, dan pemutaran file `content://` langsung di aplikasi.
+- **Browser Aman AnimeTube (`InAppBrowserScreen`)**:
+  - **Ad Shield & Anti-Malware**: memblokir domain iklan/pop-up umum serta ekstensi file berisiko malware (`.apk`, `.xapk`, `.apks`, `.exe`, `.msi`, `.bat`, `.cmd`, `.scr`, `.sh`, `.jar`, `.dmg`, `.pkg`, `.deb`, `.rpm`, `.vbs`, `.ps1`, `.hta`).
+  - **Indikator keamanan HTTPS/HTTP** beserta hostname aktif dan tombol navigasi **Kembali / Maju**.
+  - **Aman terhadap halaman shortlink**: grabber otomatis hanya memicu dialog konfirmasi untuk pola URL file/unduhan nyata (bukan teks tombol semata), tidak pernah mengunduh diam-diam, dan selalu memvalidasi MIME pasca-unduh agar respons halaman HTML tidak dianggap file video/arsip.
+- **Kebebasan memilih browser**: setiap kartu host batch dan AppBar browser terintegrasi menyediakan tombol cepat **`Buka di browser pilihan`** (eksternal) dan **`Salin link host`** (misalnya untuk ADM).
+- File batch yang tidak memiliki ekstensi jelas disimpan sebagai `.bin` dan tidak ditebak sebagai `.mp4`. Arsip dibuka menggunakan aplikasi ekstraksi di perangkat (tidak diekstrak otomatis).
+
+## Integrasi Informasi MyAnimeList (Jikan)
+
+AnimeTube memisahkan sumber streaming dari sumber informasi anime. **Jikan REST API v4** (`https://api.jikan.moe/v4`) digunakan **secara on-demand** khusus untuk menampilkan:
+- metadata resmi MyAnimeList (skor, peringkat, popularitas, studio, status, jumlah episode),
+- sinopsis lengkap & trailer resmi YouTube,
+- daftar karakter & pengisi suara Jepang (*seiyuu*),
+- daftar lagu opening & ending.
+
+Request Jikan memiliki cache independen 30 menit, deduplikasi in-flight, antrean FIFO maksimal 2 request aktif, pembatalan koneksi saat timeout, dan cooldown otomatis saat HTTP `429`.
 
 ## Platform
 
-- Android adalah target utama dan mendukung pemutaran native/WebView di dalam aplikasi.
-- Flutter Web dapat dijalankan untuk pengembangan, tetapi pemutaran atau gambar dari server tertentu tetap dapat dibatasi oleh CORS dan kebijakan embed milik server sumber.
-- Folder platform Flutter lain tersedia dari scaffold proyek, tetapi belum menjadi target pengujian utama.
-
-## Teknologi
-
-- Flutter dan Dart
-- `http` untuk REST API
-- `video_player` dan `chewie` untuk stream native
-- `webview_flutter` untuk halaman/embed video
-- `shared_preferences` untuk data lokal
-- `cached_network_image` untuk cache poster
-- `background_downloader` untuk antrean dan perpustakaan media offline Android
+- **Android** (target utama, min API 26 untuk mesin download AB): mendukung pemutaran native/WebView, Download Manager persisten, PiP, subtitle lokal, dan scoped storage `Download/AnimeTube`.
+- **Flutter Web**: dapat dijalankan untuk pengembangan dan browsing, tetapi sebagian poster atau iframe streaming dapat dibatasi oleh kebijakan CORS/embed dari server sumber.
 
 ## Persyaratan
 
-- Flutter yang membawa Dart **3.10.4 atau lebih baru** dalam rentang SDK proyek
-- Android SDK dan Java 17 untuk build Android
+- Flutter yang membawa Dart **`>=3.10.4 <4.0.0`** (CI/pengujian menggunakan Flutter 3.47.4 / Dart 3.13.3)
+- Android SDK & Java 17 untuk build Android
 - Chrome untuk menjalankan target Web
-
-Periksa instalasi:
 
 ```powershell
 flutter doctor
 flutter --version
 ```
 
-## Menjalankan proyek
+## Menjalankan Proyek
 
 ```powershell
 git clone https://github.com/IR2816/Anime-Viewer.git
@@ -87,14 +118,14 @@ flutter pub get
 flutter run
 ```
 
-Pilih perangkat secara eksplisit bila diperlukan:
+Untuk memilih perangkat tertentu (misalnya Chrome):
 
 ```powershell
 flutter devices
 flutter run -d chrome
 ```
 
-## Build APK
+## Build APK & Release Signing
 
 ```powershell
 flutter clean
@@ -102,17 +133,9 @@ flutter pub get
 flutter build apk --release
 ```
 
-Hasil build berada di:
+Hasil build berada di `build/app/outputs/flutter-apk/app-release.apk`.
 
-```text
-build/app/outputs/flutter-apk/app-release.apk
-```
-
-Build tetap memakai debug signing jika `android/key.properties` tidak tersedia agar pengujian lokal dan CI tetap berjalan. Distribusi resmi wajib menggunakan keystore release milik sendiri.
-
-### Menyiapkan release signing
-
-Jalankan `keytool` secara interaktif agar password tidak masuk shell history:
+Jika `android/key.properties` belum tersedia, build akan memakai debug signing untuk kebutuhan pengujian lokal/CI. Untuk distribusi resmi, siapkan keystore milik sendiri:
 
 ```powershell
 cd android
@@ -120,57 +143,34 @@ keytool -genkeypair -v -keystore upload-keystore.jks -keyalg RSA -keysize 2048 -
 Copy-Item key.properties.example key.properties
 ```
 
-Isi password yang diminta ke `android/key.properties`. File `key.properties`, `*.jks`, dan `*.keystore` sudah di-ignore dan tidak boleh di-commit. Simpan salinan keystore serta password di tempat aman; kehilangan keystore dapat membuat pembaruan aplikasi tidak dapat ditandatangani dengan identitas yang sama.
+> File `android/key.properties`, `android/local.properties`, `*.jks`, `*.keystore`, dan `.env*` sudah masuk `.gitignore` dan **tidak boleh** di-commit.
 
-## Struktur proyek
+## Struktur Proyek
 
 ```text
 lib/
-├── main.dart                  # Inisialisasi aplikasi dan storage
-├── models/                    # Model anime, episode, stream, dan riwayat
-├── screens/                   # Beranda, eksplor, detail, player, dan library
+├── main.dart                  # Inisialisasi aplikasi, storage, dan tema
+├── models/                    # Model anime, provider, batch, status, dan Jikan
+├── screens/                   # Beranda, eksplor, cari, detail, player, browser, download, setelan
 ├── services/
-│   ├── anime_api_service.dart # Seluruh akses API, cache, dan rate limiter
-│   └── storage_service.dart   # Seluruh penyimpanan lokal
-├── theme/                     # Tema dark AnimeTube
-├── utils/                     # Helper URL/proxy gambar
-└── widgets/                   # Komponen UI reusable
+│   ├── anime_api_service.dart # Satu-satunya gateway API, Jikan, cache, limiter, & downloader
+│   ├── api_request_queue.dart # Antrean FIFO untuk membatasi request paralel
+│   ├── ab_download_service.dart # Bridge ke core AB Download Manager Android
+│   ├── storage_service.dart   # Penyimpanan lokal (SharedPreferences + cache snapshot Drift)
+│   └── ...                    # PiP, backup file, subtitle, backend player
+├── theme/                     # Token warna, tipografi, dan transisi halaman
+├── utils/                     # Ad Shield/anti-malware, proxy gambar, urutan episode, diagnostik
+└── widgets/                   # Kartu anime, shelf, filter, modal Jikan, batch view, navigasi
 ```
 
-Dokumen konteks pengembangan, panduan agen, dan log update disimpan lokal serta tidak disertakan dalam source publik. README ini menjadi panduan publik; dokumen lisensi dan atribusi tetap disertakan.
+## Arsitektur & Penyimpanan Lokal
 
-## Arsitektur dan aturan penting
+- Widget/screen hanya mengakses jaringan melalui `AnimeApiService` dan penyimpanan lokal melalui `StorageService`.
+- Semua data lokal (Koleksi, Tonton Nanti, Riwayat, Bookmark, Like, Folder, Antrean, Preferensi, serta path publik unduhan) tersimpan **hanya di perangkat**.
+- Snapshot detail seri (maksimal 30 seri) disimpan melalui **Drift (SQLite)** agar dapat dibaca saat offline tanpa menambah request API.
+- Backup/Restore melalui tab **Anda → Cadangkan & Pulihkan** tidak menyertakan credential, cache API, URL stream, timestamp limiter, maupun file video.
 
-- Widget dan screen tidak boleh memanggil REST API secara langsung; semua jaringan melalui `AnimeApiService`.
-- Widget dan screen tidak boleh memakai `SharedPreferences` secara langsung; semua data lokal melalui `StorageService`.
-- Identitas data selalu berupa kombinasi **provider + ID**. ID dari provider berbeda tidak boleh dianggap sebagai item yang sama.
-- Aplikasi hanya mengaktifkan sumber yang memiliki rantai Home/Search/Detail/Episode yang dapat dinormalisasi. Provider 18+ hanya dapat dipilih manual, dilabeli dengan jelas, dan membutuhkan konfirmasi usia pada pemilihan pertama.
-- Jangan mengubah base URL, endpoint, batas 45 request/60 detik, atau TTL cache lima menit tanpa verifikasi API.
-- Jangan melakukan prefetch semua link download. URL server di-resolve hanya ketika dipilih pengguna.
-- Respons `429` mengaktifkan cooldown sesuai `Retry-After`, sedangkan refresh manual URL yang sama dibatasi minimal lima detik.
-
-## Data yang disimpan lokal
-
-AnimeTube tidak memiliki akun atau sinkronisasi cloud. Berikut data yang disimpan pada perangkat:
-
-- provider terakhir yang dipilih;
-- Koleksi dan Tonton Nanti;
-- Like episode;
-- riwayat pencarian;
-- riwayat dan progress tontonan;
-- status bahwa peringatan rate limit sudah dibaca.
-- status pengakuan usia untuk provider konten dewasa.
-- folder koleksi, antrean putar, bookmark waktu, marker OP/recap/ED, serta preferensi player/download;
-- badge episode baru tanpa polling, statistik lokal, dock lanjut nonton, dan urutan Beranda;
-- impor subtitle SRT/VTT Android serta mode aksesibilitas;
-- route detail/player terakhir selama maksimal tujuh hari;
-- metadata/path lokal Download Manager—file videonya tetap berada di `Download/AnimeTube` dan tidak masuk backup.
-
-Menghapus data aplikasi akan menghapus seluruh data lokal tersebut.
-
-Untuk memindahkan data, buka tab **Anda → Cadangkan & Pulihkan**. Pada Android, simpan/pilih file `.animetube-backup`; clipboard JSON tetap tersedia sebagai fallback lintas-platform. Backup tidak berisi password, credential, cache API, URL stream, atau file video.
-
-## Pemeriksaan sebelum commit
+### Pemeriksaan Sebelum Commit
 
 ```powershell
 dart format lib test
@@ -179,89 +179,39 @@ flutter test
 flutter build apk --release
 ```
 
-GitHub Actions menjalankan format check, analyze, test, dan debug APK build pada setiap push atau pull request ke `main`. APK debug tersedia sebagai artifact selama tujuh hari dan tidak dimasukkan ke source Git. Dependabot memeriksa dependency Pub setiap minggu dan GitHub Actions setiap bulan.
+GitHub Actions menjalankan format check, analyze, test, dan debug APK build pada setiap push/PR ke `main`.
 
 ## Troubleshooting
 
-### Versi Dart tidak cocok
+- **Poster gagal muncul di Chrome:** sebagian host tidak mengirim header CORS. Aplikasi memakai proxy khusus hanya pada target Web; Android memuat gambar langsung.
+- **Video Web gagal dimuat:** kebijakan embed/CORS berasal dari server sumber. Coba server lain atau gunakan aplikasi Android.
+- **Cache Gradle/Kotlin terkunci:** tutup proses build lain lalu jalankan `flutter clean && flutter pub get && flutter build apk --release`.
+- **Terkena limit `429`:** tunggu countdown cooldown selesai; hindari refresh berulang dalam waktu singkat.
 
-Gunakan Flutter yang menyediakan Dart sesuai constraint pada `pubspec.yaml`. Periksa dengan `flutter --version`, lalu jalankan kembali `flutter pub get`.
+## API & Kontak Penyedia
 
-### Poster gagal muncul di Chrome
+- **API Katalog & Streaming:** `https://www.sankavollerei.web.id`
+- **API Informasi Anime:** `https://api.jikan.moe/v4` (MyAnimeList)
 
-Sebagian host poster tidak mengirim header CORS. AnimeTube memakai proxy gambar hanya pada Web untuk host yang diketahui bermasalah. Android menggunakan URL gambar asli dan tidak tunduk pada CORS browser.
-
-### Video Web membuka atau gagal dimuat
-
-Server streaming dapat melarang iframe, CORS, atau embed lintas origin. Coba server lain. Kondisi ini berasal dari kebijakan server sumber dan tidak selalu dapat diperbaiki dari Flutter Web; Android adalah target yang disarankan.
-
-### Gradle/R8 atau cache Kotlin terkunci
-
-Tutup build lain yang masih berjalan, lalu jalankan:
-
-```powershell
-flutter clean
-flutter pub get
-flutter build apk --release
-```
-
-## API dan kontak penyedia
-
-API: `https://www.sankavollerei.web.id`
-
-Jika terkena ban atau membutuhkan whitelist, hubungi penyedia API:
-
+Jika terkena ban atau membutuhkan whitelist pada API katalog:
 - Telegram: [@OnlySankaaa](https://t.me/OnlySankaaa)
 - Kontak: [sankavollerei.web.id/about](https://www.sankavollerei.web.id/about)
 
-Gunakan API dengan bijak. Hindari spam, automation agresif, dan refresh berulang yang dapat mengganggu pengguna lain.
+## Kredit & Catatan Legal
 
-## Catatan legal
+### Mesin Download Android
+Core download Android diadaptasi dari **[AB Download Manager](https://github.com/amir1376/ab-download-manager)** oleh **amir1376 dan para kontributor** (Apache License 2.0). Sumber, lisensi, dan catatan adaptasi tersedia di `third_party/ab_download_manager` serta **Setelan → Kredit Download Manager**. AnimeTube bukan produk resmi maupun afiliasi AB Download Manager.
 
-### Integrasi UI, penyimpanan, dan player (v1.24)
+### Library Open Source Utama
+- [Flutter Animations](https://github.com/flutter/packages/tree/main/packages/animations) — transisi halaman dengan dukungan kurangi animasi.
+- [Cached Network Image](https://github.com/Baseflow/flutter_cached_network_image) — cache poster dengan batas ukuran decode gambar berbasis DPR.
+- [Flutter Sticky Header](https://github.com/letsar/flutter_sticky_header) — pengelompokan tanggal di Download Manager.
+- [Drift](https://github.com/simolus3/drift) — cache snapshot detail seri SQLite lokal.
+- [media_kit](https://github.com/media-kit/media-kit) & `video_player_media_kit` — backend pemutar Android opsional/eksperimental (binary `default`, bukan `encoders-gpl`).
+- [background_downloader](https://pub.dev/packages/background_downloader) — kompatibilitas record lama, izin, publikasi scoped storage, dan platform non-Android.
 
-- [Flutter Animations](https://github.com/flutter/packages/tree/main/packages/animations):
-  transisi halaman, dengan dukungan kurangi animasi.
-- [Cached Network Image / Baseflow](https://github.com/Baseflow/flutter_cached_network_image):
-  cache poster yang sudah digunakan, kini dengan batas ukuran decode gambar.
-- [Flutter Sticky Header / Romain Rastel](https://github.com/letsar/flutter_sticky_header):
-  kelompok tanggal di Download Manager. Progres diperbarui per kartu.
-- [Drift / Simon Binder dan kontributor](https://github.com/simolus3/drift):
-  cache detail seri SQLite lokal dengan migrasi satu kali. Ini tahap pertama;
-  riwayat, koleksi, dan bookmark belum dipindahkan ke database baru.
-- [media_kit](https://github.com/media-kit/media-kit), Hitesh Kumar Saini dan
-  kontributor, dengan adapter `video_player_media_kit` oleh Abdelaziz Mahdy:
-  pilihan backend Android eksperimental di **Setelan → Pemutaran**.
-  Default tetap player lama; perubahan membutuhkan tutup penuh/buka ulang.
-  Player iframe tidak diganti. Backend native menambah ukuran APK dan perlu
-  uji codec, seek, fullscreen, subtitle, dan PiP di perangkat.
+Seluruh lisensi package dapat dilihat langsung di **Setelan → Lisensi open source**.
 
-Lisensi package tersedia di **Setelan → Lisensi open source**. Binary player
-Android berasal dari [build libmpv upstream](https://github.com/media-kit/libmpv-android-video-build),
-varian `default`; bukan varian `encoders-gpl`. Integrasi tidak menyiratkan
-afiliasi atau endorsement oleh pembuat proyek-proyek tersebut.
+---
 
-Toolchain yang diuji: **Flutter 3.47.4 / Dart 3.13.3**. Optimasi ini tidak menambah
-polling/prefetch API katalog dan tidak mengubah limiter. Klaim FPS atau playback
-lebih lancar harus berdasarkan pengujian perangkat, bukan sekadar penambahan library.
-
-### Kredit mesin download Android
-
-Core download Android diadaptasi dari **[AB Download Manager](https://github.com/amir1376/ab-download-manager)**
-oleh **amir1376 dan para kontributor**, berlisensi Apache License 2.0.
-Sumber yang digunakan tersedia di `third_party/ab_download_manager`, beserta
-lisensi dan catatan adaptasi. Kredit juga tersedia di **Setelan → Kredit Download Manager**.
-AnimeTube bukan produk resmi atau afiliasi AB Download Manager.
-
-Integrasi membutuhkan Android 8+. Unduhan baru memakai core AB; package lama
-dipertahankan untuk kompatibilitas record, file, izin dan platform non-Android.
-Unduhan parsial mesin lama tidak diklaim kompatibel: pemindahan memerlukan
-konfirmasi mulai ulang. File selesai tidak dihapus oleh migrasi.
-
-Core telah diuji pause/resume menggunakan server lokal. Foreground service,
-notifikasi, scoped storage dan provider nyata tetap perlu uji perangkat Android.
-Fitur AB desktop seperti scheduler, ekstensi browser, dan seluruh opsi multi-koneksi
-tidak otomatis tersedia. Setelah proses aplikasi dimatikan, unduhan dipulihkan
-dalam keadaan dijeda dan dilanjutkan lewat tindakan pengguna.
-
-AnimeTube hanya bertindak sebagai klien untuk data dan tautan yang diberikan pihak ketiga. Hak cipta konten, poster, dan media tetap dimiliki oleh pemiliknya masing-masing. Pengguna bertanggung jawab mematuhi hukum dan ketentuan layanan yang berlaku di wilayahnya.
+*AnimeTube hanya bertindak sebagai klien untuk data dan tautan pihak ketiga. Seluruh hak cipta konten, poster, dan media dimiliki oleh pemiliknya masing-masing. Pengguna bertanggung jawab mematuhi hukum dan ketentuan layanan yang berlaku di wilayahnya.*
