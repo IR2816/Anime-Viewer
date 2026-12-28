@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/images/Icon.jpg" alt="AnimeTube Logo" width="112" />
+
 # AnimeTube
 
 **Klien Flutter modern untuk menjelajahi, melacak, menonton, dan mengunduh anime dari 13 provider dalam satu aplikasi.**
