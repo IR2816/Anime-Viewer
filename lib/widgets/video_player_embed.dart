@@ -15,6 +15,7 @@ import '../utils/player_navigation_guard.dart';
 import '../services/picture_in_picture_service.dart';
 import '../services/storage_service.dart';
 import '../services/subtitle_file_service.dart';
+import 'player_frame.dart';
 
 class VideoPlayerEmbed extends StatefulWidget {
   final String? streamUrl;
@@ -779,81 +780,13 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
   Widget build(BuildContext context) {
     final hasUrl = widget.streamUrl != null && widget.streamUrl!.isNotEmpty;
 
-    return AspectRatio(
-      aspectRatio: 16 / 9,
-      child: Container(
-        color: Colors.black,
-        child: Stack(
-          children: [
-            // ── Main player area
-            _buildPlayerArea(hasUrl),
-            if (_controlsLocked)
-              Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => setState(() => _controlsLocked = false),
-                  child: Container(color: Colors.transparent),
-                ),
-              ),
-
-            // ── Top-right controls overlay (server picker + external open)
-            Positioned(
-              top: 6,
-              right: 6,
-              child: Row(
-                children: [
-                  // Server picker badge
-                  GestureDetector(
-                    onTap: _controlsLocked
-                        ? () => setState(() => _controlsLocked = false)
-                        : _showServerSheet,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.7),
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: Colors.white24, width: 0.5),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.tune, size: 12, color: Colors.white),
-                          const SizedBox(width: 4),
-                          Text(
-                            widget.currentServerName ?? 'Server',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 5),
-                  IconButton.filledTonal(
-                    tooltip: _controlsLocked
-                        ? 'Buka kunci kontrol'
-                        : 'Kunci sentuhan player',
-                    onPressed: () =>
-                        setState(() => _controlsLocked = !_controlsLocked),
-                    icon: Icon(
-                      _controlsLocked
-                          ? Icons.lock_rounded
-                          : Icons.lock_open_rounded,
-                      size: 17,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+    return PlayerFrame(
+      serverName: widget.currentServerName ?? 'Server',
+      locked: _controlsLocked,
+      blockedPopups: _blockedNavigationCount,
+      onSelectServer: _showServerSheet,
+      onToggleLock: () => setState(() => _controlsLocked = !_controlsLocked),
+      child: _buildPlayerArea(hasUrl),
     );
   }
 
@@ -952,37 +885,6 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
                 color: Colors.black54,
                 child: const Center(
                   child: CircularProgressIndicator(color: AppTheme.ytRed),
-                ),
-              ),
-            if (_blockedNavigationCount > 0)
-              Positioned(
-                left: 8,
-                top: 8,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.78),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: Colors.greenAccent, width: 0.5),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.shield_outlined,
-                        color: Colors.greenAccent,
-                        size: 12,
-                      ),
-                      SizedBox(width: 4),
-                      Text(
-                        'Pop-up diblokir',
-                        style: TextStyle(color: Colors.white, fontSize: 10),
-                      ),
-                    ],
-                  ),
                 ),
               ),
           ],

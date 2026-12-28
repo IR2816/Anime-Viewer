@@ -123,8 +123,36 @@ abstract final class PlayerNavigationGuard {
     return a == b || a.endsWith('.$b') || b.endsWith('.$a');
   }
 
+  static const _dangerousExtensions = <String>{
+    '.apk',
+    '.xapk',
+    '.apks',
+    '.exe',
+    '.msi',
+    '.bat',
+    '.cmd',
+    '.scr',
+    '.sh',
+    '.jar',
+    '.dmg',
+    '.pkg',
+    '.deb',
+    '.rpm',
+    '.vbs',
+    '.ps1',
+    '.hta',
+  };
+
+  /// Mendeteksi ekstensi file executable/installer yang berisiko malware.
+  static bool isDangerousDownload(Uri uri) {
+    if (uri.scheme != 'http' && uri.scheme != 'https') return false;
+    final path = uri.path.toLowerCase();
+    return _dangerousExtensions.any(path.endsWith);
+  }
+
   static bool isDownloadCandidate(Uri uri) {
     if (uri.scheme != 'http' && uri.scheme != 'https') return false;
+    if (isDangerousDownload(uri)) return false;
     final path = uri.path.toLowerCase();
     final query = uri.query.toLowerCase();
     const extensions = {
@@ -247,6 +275,7 @@ abstract final class PlayerNavigationGuard {
   ];
   const downloadWords = /download|unduh|direct|get\s*link|generate|tetap\s*download|download\s*anyway/i;
   const downloadUrl = /\.(mp4|mkv|avi|webm|flv|mov|3gp|zip|rar|7z)(\?|#|$)|export=download|confirm=|[?&](dl|download)=1|response-content-disposition|drive\.google\.com\/uc|usercontent\.google\.com/i;
+  const dangerousUrl = /\.(apk|xapk|apks|exe|msi|bat|cmd|scr|sh|jar|dmg|pkg|deb|rpm|vbs|ps1|hta)(\?|#|$)/i;
   const sent = new Map();
   let lastUserActionAt = 0;
 
@@ -329,7 +358,7 @@ abstract final class PlayerNavigationGuard {
     const anchor = element.closest('a[href]');
     if (anchor) {
       const href = absoluteUrl(anchor.getAttribute('href') || anchor.href);
-      if (href && isBlocked(href)) {
+      if (href && (isBlocked(href) || dangerousUrl.test(href))) {
         event.preventDefault();
         event.stopImmediatePropagation();
         return;

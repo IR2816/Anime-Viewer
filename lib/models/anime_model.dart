@@ -1,3 +1,5 @@
+import 'batch_download.dart';
+
 Map<String, dynamic>? _stringMap(Object? value) {
   if (value is! Map) return null;
   return value.map((key, item) => MapEntry(key.toString(), item));
@@ -115,6 +117,7 @@ class AnimeItem {
 
 /// Detailed metadata of an Anime
 class AnimeDetail {
+  final List<BatchDownload> batchDownloads;
   final String title;
   final String? japaneseTitle;
   final String poster;
@@ -134,6 +137,7 @@ class AnimeDetail {
   final String provider;
 
   AnimeDetail({
+    this.batchDownloads = const [],
     required this.title,
     this.japaneseTitle,
     required this.poster,
@@ -220,6 +224,7 @@ class AnimeDetail {
     }
 
     return AnimeDetail(
+      batchDownloads: BatchDownload.fromList(json['batchDownloads']),
       title: json['title']?.toString() ?? 'Unknown Anime',
       japaneseTitle:
           json['japaneseTitle']?.toString() ?? json['japanese']?.toString(),
@@ -248,6 +253,7 @@ class AnimeDetail {
   }
 
   Map<String, dynamic> toJson() => {
+    'batchDownloads': batchDownloads.map((link) => link.toJson()).toList(),
     'title': title,
     'japaneseTitle': japaneseTitle,
     'poster': poster,

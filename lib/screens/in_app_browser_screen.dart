@@ -16,6 +16,10 @@ class InAppBrowserScreen extends StatefulWidget {
   final String quality;
   final String provider;
   final String episodeId;
+  final String? poster;
+  final bool batchDownload;
+  final String? fileExtensionHint;
+  final String? downloadVariant;
 
   const InAppBrowserScreen({
     super.key,
@@ -24,6 +28,10 @@ class InAppBrowserScreen extends StatefulWidget {
     this.quality = 'Video',
     this.provider = 'otakudesu',
     this.episodeId = '',
+    this.poster,
+    this.batchDownload = false,
+    this.fileExtensionHint,
+    this.downloadVariant,
   });
 
   @override
@@ -35,13 +43,18 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen> {
   late final WebViewController _controller;
   int _progress = 0;
   int _blocked = 0;
+  int _malwareBlocked = 0;
   bool _isCatching = false;
+  bool _canGoBack = false;
+  bool _canGoForward = false;
+  String _currentUrl = '';
   String? _allowedNavigationOnce;
   DateTime? _lastBrowserUserAction;
 
   @override
   void initState() {
     super.initState();
+    _currentUrl = widget.url;
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(AppTheme.ytBackground)
@@ -58,10 +71,22 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen> {
           onProgress: (progress) {
             if (mounted) setState(() => _progress = progress);
           },
-          onPageFinished: (_) {
+          onPageStarted: (url) {
+            if (mounted) setState(() => _currentUrl = url);
+          },
+          onPageFinished: (url) async {
             _controller
                 .runJavaScript(PlayerNavigationGuard.browserHardeningScript)
                 .catchError((_) {});
+            final canBack = await _controller.canGoBack();
+            final canForward = await _controller.canGoForward();
+            if (mounted) {
+              setState(() {
+                _currentUrl = url;
+                _canGoBack = canBack;
+                _canGoForward = canForward;
+              });
+            }
           },
           onNavigationRequest: (request) {
             final uri = Uri.tryParse(request.url);
@@ -70,6 +95,25 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen> {
             if (_allowedNavigationOnce == request.url) {
               _allowedNavigationOnce = null;
               return NavigationDecision.navigate;
+            }
+
+            // Block potentially malicious executable/installer downloads.
+            if (PlayerNavigationGuard.isDangerousDownload(uri)) {
+              if (mounted) {
+                setState(() {
+                  _blocked++;
+                  _malwareBlocked++;
+                });
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    backgroundColor: AppTheme.ytRedDark,
+                    content: Text(
+                      'File berbahaya (.apk/.exe/installer) diblokir demi keamanan perangkat.',
+                    ),
+                  ),
+                );
+              }
+              return NavigationDecision.prevent;
             }
 
             if (_hasRecentBrowserUserAction && _isDownloadTriggerUrl(uri)) {
@@ -113,6 +157,23 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen> {
         PlayerNavigationGuard.isBlockedHost(uri.host)) {
       return;
     }
+    if (PlayerNavigationGuard.isDangerousDownload(uri)) {
+      if (mounted) {
+        setState(() {
+          _blocked++;
+          _malwareBlocked++;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            backgroundColor: AppTheme.ytRedDark,
+            content: Text(
+              'Tautan file berbahaya diblokir otomatis oleh Pelindung Keamanan.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
     uri = PlayerNavigationGuard.directDownloadForPage(uri) ?? uri;
     _promptAdmCatchDialog(uri.toString(), continueOnDismiss: true);
   }
@@ -135,6 +196,7 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
           ),
+          scrollable: true,
           title: const Row(
             children: [
               Icon(Icons.download_for_offline, color: AppTheme.ytRed, size: 24),
@@ -183,6 +245,10 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen> {
                     _infoItem('Provider', widget.provider.toUpperCase()),
                     const SizedBox(height: 4),
                     _infoItem('Lokasi', 'Download/AnimeTube'),
+                    if (widget.batchDownload)
+                      const Text(
+                        'File batch, bukan streaming. Format yang belum diketahui disimpan sebagai .bin; ubah ekstensi sesuai file asli bila diperlukan.',
+                      ),
                     const SizedBox(height: 6),
                     Text(
                       'URL: $targetUrl',
@@ -264,6 +330,10 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen> {
         provider: widget.provider,
         episodeId: widget.episodeId,
         referer: referer,
+        poster: widget.poster,
+        batchDownload: widget.batchDownload,
+        fileExtensionHint: widget.fileExtensionHint,
+        downloadVariant: widget.downloadVariant,
       );
 
       if (!mounted) return;
@@ -396,6 +466,12 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final parsed = Uri.tryParse(_currentUrl);
+    final isHttps = parsed?.scheme == 'https';
+    final hostLabel = parsed?.host.isNotEmpty == true
+        ? parsed!.host
+        : 'Memuat...';
+
     return Scaffold(
       backgroundColor: AppTheme.ytBackground,
       appBar: AppBar(
@@ -408,22 +484,36 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen> {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 14),
             ),
-            Text(
-              _blocked > 0
-                  ? 'Ad Shield • $_blocked diblokir • Lewati Shortlink'
-                  : 'Ad Shield Aktif • Lewati Shortlink',
-              style: const TextStyle(fontSize: 10, color: Colors.greenAccent),
+            Row(
+              children: [
+                Icon(
+                  isHttps ? Icons.lock_rounded : Icons.warning_amber_rounded,
+                  size: 11,
+                  color: isHttps ? AppTheme.success : AppTheme.brandGold,
+                ),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    _blocked > 0
+                        ? '$hostLabel • $_blocked diblokir'
+                        : '$hostLabel • Shield Aktif',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10,
+                      color: isHttps ? AppTheme.success : AppTheme.brandGold,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
         ),
         actions: [
           IconButton(
-            tooltip: 'Tangkap unduhan',
-            style: IconButton.styleFrom(
-              backgroundColor: AppTheme.ytRed.withValues(alpha: 0.2),
-            ),
-            onPressed: _manualCapture,
-            icon: const Icon(Icons.downloading, color: AppTheme.ytRed),
+            tooltip: 'Buka di browser pilihan',
+            onPressed: _openExternal,
+            icon: const Icon(Icons.open_in_browser_rounded),
           ),
           IconButton(
             tooltip: 'Muat ulang',
@@ -458,7 +548,7 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen> {
                 child: ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(Icons.open_in_browser),
-                  title: Text('Buka di browser eksternal'),
+                  title: Text('Buka di browser pilihan'),
                 ),
               ),
             ],
@@ -477,20 +567,100 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen> {
       ),
       body: Column(
         children: [
-          Expanded(child: WebViewWidget(controller: _controller)),
-          SafeArea(
-            top: false,
-            minimum: const EdgeInsets.fromLTRB(12, 8, 12, 10),
-            child: SizedBox(
+          if (_malwareBlocked > 0)
+            Container(
               width: double.infinity,
-              child: FilledButton.icon(
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppTheme.ytRed,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                ),
-                onPressed: _isCatching ? null : _manualCapture,
-                icon: const Icon(Icons.bolt),
-                label: const Text('Tangkap Unduhan Halaman Ini'),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              color: AppTheme.ytRedDark.withValues(alpha: 0.2),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.shield_rounded,
+                    size: 16,
+                    color: AppTheme.ytRed,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '$_malwareBlocked file/tautan berisiko malware berhasil diblokir.',
+                      style: const TextStyle(
+                        color: AppTheme.ytTextPrimary,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          Expanded(child: WebViewWidget(controller: _controller)),
+          Container(
+            decoration: const BoxDecoration(
+              color: AppTheme.glassChrome,
+              border: Border(
+                top: BorderSide(color: AppTheme.ytBorder, width: 0.6),
+              ),
+            ),
+            child: SafeArea(
+              top: false,
+              minimum: const EdgeInsets.fromLTRB(8, 8, 12, 10),
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: 'Halaman sebelumnya',
+                    onPressed: _canGoBack
+                        ? () async {
+                            await _controller.goBack();
+                            final back = await _controller.canGoBack();
+                            final fwd = await _controller.canGoForward();
+                            if (mounted) {
+                              setState(() {
+                                _canGoBack = back;
+                                _canGoForward = fwd;
+                              });
+                            }
+                          }
+                        : null,
+                    icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                  ),
+                  IconButton(
+                    tooltip: 'Halaman berikutnya',
+                    onPressed: _canGoForward
+                        ? () async {
+                            await _controller.goForward();
+                            final back = await _controller.canGoBack();
+                            final fwd = await _controller.canGoForward();
+                            if (mounted) {
+                              setState(() {
+                                _canGoBack = back;
+                                _canGoForward = fwd;
+                              });
+                            }
+                          }
+                        : null,
+                    icon: const Icon(Icons.arrow_forward_rounded, size: 20),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppTheme.ytRed,
+                        minimumSize: const Size(48, 46),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 11,
+                        ),
+                      ),
+                      onPressed: _isCatching ? null : _manualCapture,
+                      icon: const Icon(Icons.bolt_rounded, size: 19),
+                      label: const Text(
+                        'Tangkap Unduhan',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

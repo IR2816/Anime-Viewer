@@ -1,6 +1,20 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import '../services/storage_service.dart';
 
 class ImageHelper {
+  /// Bucket decoded pixels to prevent a new cache entry for each layout width.
+  static int decodeWidth(BuildContext context, double logicalWidth) {
+    final pixels = logicalWidth * MediaQuery.devicePixelRatioOf(context);
+    final cap = StorageService().getDataSaverEnabled() ? 512 : 1024;
+    return ((pixels / 64).ceil() * 64).clamp(64, cap);
+  }
+
+  static Duration fadeDuration(BuildContext context) =>
+      MediaQuery.disableAnimationsOf(context)
+      ? Duration.zero
+      : const Duration(milliseconds: 120);
+
   /// Returns the image URL safe for use on the current platform.
   ///
   /// On Flutter Web, otakudesu.blog and similar anime sites have both:

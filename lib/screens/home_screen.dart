@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import 'local_library_screen.dart';
 import '../models/anime_model.dart';
 import '../models/anime_provider.dart';
 import '../theme/app_theme.dart';
@@ -8,6 +10,7 @@ import '../widgets/continue_watching_shelf.dart';
 import '../widgets/yt_filter_chips.dart';
 import '../widgets/anime_video_card.dart';
 import '../widgets/shorts_shelf.dart';
+import '../widgets/featured_anime.dart';
 import '../widgets/shimmer_loading.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -45,6 +48,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _scrollRestored = false;
 
   List<String> get _categories {
+    if (AnimeProviders.byId(widget.provider).downloadOnly) {
+      return const ['Semua', 'Terbaru'];
+    }
     if (widget.provider == 'samehadaku') {
       return const ['Semua', 'Ongoing', 'Completed', 'Populer'];
     }
@@ -424,45 +430,105 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             onRefresh: () => _fetchHomeData(forceRefresh: true),
             child: _isLoading
                 ? ListView(
-                    children: const [
-                      ShortsShelfSkeleton(),
-                      YtVideoCardSkeleton(),
-                      YtVideoCardSkeleton(),
-                      YtVideoCardSkeleton(),
+                    children: [
+                      if (_selectedCategory == 'Semua')
+                        const FeaturedAnimeSkeleton(),
+                      if (_selectedCategory == 'Semua')
+                        const ShortsShelfSkeleton(),
+                      const YtVideoCardSkeleton(),
+                      const YtVideoCardSkeleton(),
+                      const YtVideoCardSkeleton(),
                     ],
                   )
                 : _errorMessage != null
                 ? Center(
-                    child: Padding(
+                    child: SingleChildScrollView(
                       padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Icon(
-                            Icons.wifi_off,
-                            color: AppTheme.ytRed,
-                            size: 50,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 28,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.ytSurface,
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(
+                            color: AppTheme.ytBorder,
+                            width: 0.8,
                           ),
-                          const SizedBox(height: 12),
-                          Text(
-                            _errorMessage!,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 13,
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 64,
+                              height: 64,
+                              decoration: BoxDecoration(
+                                color: AppTheme.ytRed.withValues(alpha: 0.12),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: AppTheme.ytRed.withValues(alpha: 0.3),
+                                ),
+                              ),
+                              child: const Icon(
+                                Icons.wifi_off_rounded,
+                                color: AppTheme.ytRed,
+                                size: 32,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 16),
-                          ElevatedButton.icon(
-                            onPressed: () => _fetchHomeData(forceRefresh: true),
-                            icon: const Icon(Icons.refresh),
-                            label: const Text('Muat Ulang Feed'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppTheme.ytRed,
-                              foregroundColor: Colors.white,
+                            const SizedBox(height: 18),
+                            const Text(
+                              'Gagal Memuat Feed',
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                                color: AppTheme.ytTextPrimary,
+                              ),
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 8),
+                            Text(
+                              _errorMessage!,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: AppTheme.ytTextSecondary,
+                                fontSize: 13,
+                                height: 1.4,
+                              ),
+                            ),
+                            const SizedBox(height: 22),
+                            ElevatedButton.icon(
+                              onPressed: () =>
+                                  _fetchHomeData(forceRefresh: true),
+                              icon: const Icon(Icons.refresh_rounded),
+                              label: const Text('Muat Ulang Feed'),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppTheme.ytRed,
+                                foregroundColor: Colors.white,
+                                minimumSize: const Size(200, 48),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextButton.icon(
+                              onPressed: () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => const LocalLibraryScreen(),
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.offline_pin_outlined,
+                                size: 18,
+                              ),
+                              label: const Text('Buka koleksi & video offline'),
+                              style: TextButton.styleFrom(
+                                foregroundColor: AppTheme.brandCyan,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   )
@@ -470,8 +536,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     controller: _scrollController,
                     padding: const EdgeInsets.only(bottom: 18),
                     children: [
-                      if (_selectedCategory == 'Semua')
-                        _HomeWelcomeBanner(provider: widget.provider),
+                      if (_selectedCategory == 'Semua' &&
+                          _filteredList.isNotEmpty)
+                        FeaturedAnime(item: _filteredList.first),
                       for (final section in sectionOrder)
                         ...switch (section) {
                           'continue' => <Widget>[
@@ -493,8 +560,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 12,
                               ),
                               child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.end,
+                                crossAxisAlignment: CrossAxisAlignment.center,
                                 children: [
+                                  Container(
+                                    width: 4,
+                                    height: 32,
+                                    margin: const EdgeInsets.only(right: 12),
+                                    decoration: BoxDecoration(
+                                      gradient: const LinearGradient(
+                                        colors: [
+                                          AppTheme.ytRed,
+                                          AppTheme.brandPurple,
+                                        ],
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                      ),
+                                      borderRadius: BorderRadius.circular(3),
+                                    ),
+                                  ),
                                   Expanded(
                                     child: Column(
                                       crossAxisAlignment:
@@ -506,12 +589,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                               : _selectedCategory,
                                           style: const TextStyle(
                                             fontSize: 18,
-                                            fontWeight: FontWeight.w800,
+                                            fontWeight: FontWeight.w900,
                                             color: AppTheme.ytTextPrimary,
-                                            letterSpacing: -0.45,
+                                            letterSpacing: -0.5,
                                           ),
                                         ),
-                                        const SizedBox(height: 3),
+                                        const SizedBox(height: 2),
                                         Text(
                                           'Dari ${AnimeProviders.byId(widget.provider).name}',
                                           style: const TextStyle(
@@ -524,19 +607,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                   ),
                                   Container(
                                     padding: const EdgeInsets.symmetric(
-                                      horizontal: 9,
+                                      horizontal: 10,
                                       vertical: 5,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: AppTheme.ytChipBackground,
-                                      borderRadius: BorderRadius.circular(9),
+                                      color: AppTheme.ytRed.withValues(
+                                        alpha: 0.12,
+                                      ),
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: AppTheme.ytRed.withValues(
+                                          alpha: 0.25,
+                                        ),
+                                      ),
                                     ),
                                     child: Text(
-                                      '${_visibleItems.length}/${_filteredList.length} judul',
+                                      '${_visibleItems.length}/${_filteredList.length}',
                                       style: const TextStyle(
-                                        fontSize: 9,
-                                        color: AppTheme.ytTextSecondary,
-                                        fontWeight: FontWeight.w700,
+                                        fontSize: 10,
+                                        color: AppTheme.ytRed,
+                                        fontWeight: FontWeight.w800,
                                       ),
                                     ),
                                   ),
@@ -616,80 +706,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _HomeWelcomeBanner extends StatelessWidget {
-  final String provider;
-
-  const _HomeWelcomeBanner({required this.provider});
-
-  @override
-  Widget build(BuildContext context) {
-    final source = AnimeProviders.byId(provider);
-    return Container(
-      margin: const EdgeInsets.fromLTRB(14, 14, 14, 2),
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
-        color: AppTheme.ytSurface,
-        border: Border.all(color: AppTheme.ytBorder, width: 0.8),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'BERANDA',
-                  style: TextStyle(
-                    color: AppTheme.brandCyan,
-                    fontSize: 8,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 1.25,
-                  ),
-                ),
-                const SizedBox(height: 7),
-                const Text(
-                  'Rilis baru dan\ntontonanmu.',
-                  style: TextStyle(
-                    color: AppTheme.ytTextPrimary,
-                    fontSize: 21,
-                    fontWeight: FontWeight.w900,
-                    height: 1.15,
-                    letterSpacing: -0.65,
-                  ),
-                ),
-                const SizedBox(height: 9),
-                Text(
-                  'Sumber aktif  •  ${source.name}',
-                  style: const TextStyle(
-                    color: AppTheme.ytTextSecondary,
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Container(
-            width: 64,
-            height: 64,
-            decoration: BoxDecoration(
-              color: AppTheme.ytSurfaceElevated,
-              borderRadius: BorderRadius.circular(21),
-              border: Border.all(color: AppTheme.ytBorder, width: 0.8),
-            ),
-            child: const Icon(
-              Icons.playlist_play_rounded,
-              color: AppTheme.ytRed,
-              size: 30,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

@@ -79,6 +79,8 @@ void main() {
       expect(find.byType(AnimeVideoCard), findsNothing);
       await tester.enterText(find.byType(TextField), 'langit');
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byType(Dismissible));
+      await tester.pumpAndSettle();
       await tester.drag(find.byType(Dismissible), const Offset(-500, 0));
       await tester.pumpAndSettle();
       expect(storage.getCollectionFolders()['Akhir pekan'], isEmpty);

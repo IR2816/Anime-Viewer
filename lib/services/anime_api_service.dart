@@ -1,12 +1,21 @@
 import 'dart:async';
+
+import '../utils/download_file_type.dart';
+
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart' show parseHttpDate;
 import 'package:background_downloader/background_downloader.dart';
+
 import '../models/anime_model.dart';
 import '../models/anime_provider.dart';
+import '../models/jikan_anime_info.dart';
 import 'storage_service.dart';
+import 'ab_download_service.dart';
+import 'api_request_queue.dart';
 
 class AnimeApiException implements Exception {
   final String message;
@@ -21,11 +30,20 @@ class AnimeApiException implements Exception {
 class CacheEntry {
   final dynamic data;
   final DateTime timestamp;
+  int? _cachedByteSize;
 
   CacheEntry({required this.data, required this.timestamp});
 
   bool isExpired(Duration ttl) {
     return DateTime.now().difference(timestamp) > ttl;
+  }
+
+  int get payloadBytes {
+    final cached = _cachedByteSize;
+    if (cached != null) return cached;
+    final computed = utf8.encode(json.encode(data)).length;
+    _cachedByteSize = computed;
+    return computed;
   }
 }
 
@@ -37,17 +55,27 @@ class AnimeApiService extends ChangeNotifier {
   static const String baseUrl = 'https://www.sankavollerei.web.id';
   static const Duration cacheTtl = Duration(minutes: 5);
 
-  // Rate limit constants: Max 50 per minute allowed by server.
-  // We use a safe threshold of 45 requests per 60-second sliding window.
-  static const int maxRequestsPerWindow = 45;
+  // Rate limit constants: Max 30 per minute allowed by server (official docs).
+  // We use a safe threshold of 26 requests per 60-second sliding window.
+  static const int maxRequestsPerWindow = 26;
   static const Duration windowDuration = Duration(seconds: 60);
   static const Duration manualRefreshCooldown = Duration(seconds: 5);
   static const String downloadGroup = 'animetube_media';
 
+  static const int maxMainCacheEntries = 120;
+  static const int maxJikanCacheEntries = 80;
+
   final StorageService _storage = StorageService();
   http.Client _httpClient = http.Client();
   final Map<String, CacheEntry> _cache = {};
+  static const String jikanBaseUrl = 'https://api.jikan.moe/v4';
+  static const Duration jikanCacheTtl = Duration(minutes: 30);
+  final Map<String, CacheEntry> _jikanCache = {};
+  final Map<String, Future<dynamic>> _jikanInFlightRequests = {};
+  final _jikanQueue = ApiRequestQueue(concurrency: 2);
+  DateTime? _jikanCooldownUntil;
   final Map<String, Future<dynamic>> _inFlightRequests = {};
+  final _requestQueue = ApiRequestQueue();
   final Map<String, DateTime> _lastManualRefresh = {};
   final List<DateTime> _requestTimestamps = [];
   Future<void>? _restoreRateLimitFuture;
@@ -58,6 +86,12 @@ class AnimeApiService extends ChangeNotifier {
   bool _downloadsInitialized = false;
   Future<void>? _downloadInitialization;
   StreamSubscription<TaskUpdate>? _downloadUpdateSubscription;
+  StreamSubscription<TaskUpdate>? _abUpdateSubscription;
+  final _abDownloads = AbDownloadService();
+  bool get usesAbDownloads =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  bool needsDownloadMigration(Task task) =>
+      usesAbDownloads && !AbDownloadService.owns(task);
   final StreamController<TaskUpdate> _downloadUpdatesController =
       StreamController<TaskUpdate>.broadcast();
   final Set<String> _publishingDownloads = {};
@@ -72,6 +106,9 @@ class AnimeApiService extends ChangeNotifier {
   @visibleForTesting
   void resetTransientStateForTesting() {
     _cache.clear();
+    _jikanCache.clear();
+    _jikanInFlightRequests.clear();
+    _jikanCooldownUntil = null;
     _inFlightRequests.clear();
     _lastManualRefresh.clear();
     _requestTimestamps.clear();
@@ -111,8 +148,8 @@ class AnimeApiService extends ChangeNotifier {
   int get serverCooldownSeconds {
     final cooldown = _serverCooldownUntil;
     if (cooldown == null) return 0;
-    final remaining = cooldown.difference(DateTime.now()).inSeconds;
-    return remaining > 0 ? remaining : 0;
+    final remaining = cooldown.difference(DateTime.now()).inMilliseconds;
+    return remaining > 0 ? (remaining / 1000).ceil() : 0;
   }
 
   int get requestGateSeconds {
@@ -166,6 +203,8 @@ class AnimeApiService extends ChangeNotifier {
 
   Future<void> _restoreRateLimitState() {
     return _restoreRateLimitFuture ??= () async {
+      await _storage.init();
+      _serverCooldownUntil = _storage.getApiServerCooldown();
       final persisted = _storage.getApiRequestTimestamps();
       _requestTimestamps
         ..clear()
@@ -185,6 +224,7 @@ class AnimeApiService extends ChangeNotifier {
   Future<void> _enforceRateLimit() async {
     await _restoreRateLimitState();
     while (true) {
+      _checkServerCooldown();
       _cleanOldTimestamps();
 
       if (_requestTimestamps.length < maxRequestsPerWindow) {
@@ -213,7 +253,7 @@ class AnimeApiService extends ChangeNotifier {
 
       if (kDebugMode) {
         print(
-          '[RATE LIMIT GUARD] Cap reached ($maxRequestsPerWindow/50). Auto-waiting ${waitDuration.inSeconds}s to protect from ban...',
+          '[RATE LIMIT GUARD] Cap reached ($maxRequestsPerWindow/30). Auto-waiting ${waitDuration.inSeconds}s to protect from ban...',
         );
       }
 
@@ -226,12 +266,45 @@ class AnimeApiService extends ChangeNotifier {
     }
   }
 
+  void _putCacheEntry(
+    Map<String, CacheEntry> target,
+    String key,
+    dynamic data, {
+    required Duration ttl,
+    required int maxEntries,
+  }) {
+    if (target.length >= maxEntries && !target.containsKey(key)) {
+      target.removeWhere((_, entry) => entry.isExpired(ttl));
+      while (target.length >= maxEntries && target.isNotEmpty) {
+        String? oldestKey;
+        DateTime? oldestTime;
+        for (final entry in target.entries) {
+          if (oldestTime == null ||
+              entry.value.timestamp.isBefore(oldestTime)) {
+            oldestKey = entry.key;
+            oldestTime = entry.value.timestamp;
+          }
+        }
+        if (oldestKey == null) break;
+        target.remove(oldestKey);
+      }
+    }
+    target[key] = CacheEntry(data: data, timestamp: DateTime.now());
+  }
+
   void clearCache() {
     _cache.clear();
+    _jikanCache.clear();
+    _jikanCooldownUntil = null;
     _safeNotifyListeners();
   }
 
   int get cacheSize => _cache.length;
+  int get jikanCacheSize => _jikanCache.length;
+
+  /// Serialized payload size, not total VM memory or image/disk cache.
+  int get cachePayloadBytes =>
+      _cache.values.fold(0, (sum, entry) => sum + entry.payloadBytes);
   int get cacheHits => _cacheHits;
   int get networkRequestsThisSession => _networkRequestsThisSession;
 
@@ -248,10 +321,31 @@ class AnimeApiService extends ChangeNotifier {
         ),
       );
     }
-    return _downloadInitialization ??= _initializeDownloads();
+    return _downloadInitialization ??= _initializeDownloads().catchError((
+      Object error,
+      StackTrace stack,
+    ) {
+      _downloadInitialization = null;
+      Error.throwWithStackTrace(error, stack);
+    });
   }
 
   Future<void> _initializeDownloads() async {
+    if (usesAbDownloads) {
+      _abUpdateSubscription ??= _abDownloads.updates.listen(
+        (update) {
+          _downloadUpdatesController.add(update);
+          if (update is TaskStatusUpdate &&
+              update.status == TaskStatus.complete) {
+            unawaited(_handleCompletedDownload(update));
+          }
+        },
+        onError: (Object error, StackTrace stack) {
+          _downloadUpdatesController.addError(error, stack);
+        },
+      );
+      await _abDownloads.initialize();
+    }
     _downloadUpdateSubscription ??= FileDownloader().updates.listen(
       (update) {
         _downloadUpdatesController.add(update);
@@ -289,10 +383,23 @@ class AnimeApiService extends ChangeNotifier {
       tapOpensFile: false,
     );
     try {
-      await FileDownloader().start(autoCleanDatabase: true);
+      await FileDownloader().start(
+        autoCleanDatabase: !usesAbDownloads,
+        doRescheduleKilledTasks: !usesAbDownloads,
+      );
       final completedRecords = await FileDownloader().database.allRecords(
         group: downloadGroup,
       );
+      if (usesAbDownloads) {
+        for (final record in completedRecords) {
+          if (record.task is DownloadTask &&
+              (record.status == TaskStatus.running ||
+                  record.status == TaskStatus.enqueued)) {
+            await FileDownloader().pause(record.task as DownloadTask);
+          }
+        }
+        completedRecords.addAll(await _abDownloads.records());
+      }
       for (final record in completedRecords) {
         if (record.status == TaskStatus.complete &&
             record.task is DownloadTask) {
@@ -316,6 +423,14 @@ class AnimeApiService extends ChangeNotifier {
   Future<void> _applyDownloadPolicy() async {
     if (kIsWeb) return;
     final concurrent = _storage.getDownloadConcurrency();
+    if (usesAbDownloads) {
+      await _abDownloads.configure(
+        concurrent,
+        _storage.getMinimumFreeSpaceMb(),
+        _storage.getDownloadRetries(),
+      );
+      return;
+    }
     await FileDownloader().configure(
       globalConfig: [
         (Config.holdingQueue, (concurrent, 1, concurrent)),
@@ -414,6 +529,7 @@ class AnimeApiService extends ChangeNotifier {
     final records = await FileDownloader().database.allRecords(
       group: downloadGroup,
     );
+    if (usesAbDownloads) records.addAll(await _abDownloads.records());
     records.sort((a, b) => b.task.creationTime.compareTo(a.task.creationTime));
     return records;
   }
@@ -425,6 +541,10 @@ class AnimeApiService extends ChangeNotifier {
     required String provider,
     required String episodeId,
     String? referer,
+    String? poster,
+    bool batchDownload = false,
+    String? fileExtensionHint,
+    String? downloadVariant,
   }) async {
     if (kIsWeb) {
       throw const AnimeApiException(
@@ -442,7 +562,8 @@ class AnimeApiService extends ChangeNotifier {
         'Server ini memberi playlist HLS, bukan file video langsung. Gunakan browser atau salin tautan untuk downloader yang mendukung HLS.',
       );
     }
-    final downloadKey = '$provider::$episodeId::$quality';
+    final variant = batchDownload ? (downloadVariant ?? url) : '';
+    final downloadKey = '$provider::$episodeId::$quality::$variant';
     if (!_enqueueingDownloads.add(downloadKey)) {
       throw const AnimeApiException(
         'Episode dan kualitas ini sudah ada di antrean download.',
@@ -454,6 +575,7 @@ class AnimeApiService extends ChangeNotifier {
       final existingRecords = await FileDownloader().database.allRecords(
         group: downloadGroup,
       );
+      if (usesAbDownloads) existingRecords.addAll(await _abDownloads.records());
       final duplicate = existingRecords.any((record) {
         if (record.status.isFinalState) return false;
         try {
@@ -462,7 +584,8 @@ class AnimeApiService extends ChangeNotifier {
           );
           return metadata['provider']?.toString() == provider &&
               metadata['episodeId']?.toString() == episodeId &&
-              metadata['quality']?.toString() == quality;
+              metadata['quality']?.toString() == quality &&
+              (metadata['downloadVariant']?.toString() ?? '') == variant;
         } catch (_) {
           return false;
         }
@@ -497,11 +620,10 @@ class AnimeApiService extends ChangeNotifier {
         }
       }
 
-      final path = uri.path.toLowerCase();
-      const extensions = ['.mp4', '.mkv', '.webm', '.zip', '.rar', '.7z'];
-      final extension = extensions.firstWhere(
-        path.endsWith,
-        orElse: () => '.mp4',
+      final extension = downloadExtension(
+        url,
+        batch: batchDownload,
+        hint: fileExtensionHint,
       );
       final safeTitle = title
           .replaceAll(RegExp(r'[^a-zA-Z0-9 _.-]'), '')
@@ -512,6 +634,9 @@ class AnimeApiService extends ChangeNotifier {
           '${safeTitle.isEmpty ? 'AnimeTube' : safeTitle}_${safeQuality.isEmpty ? 'video' : safeQuality}_${DateTime.now().millisecondsSinceEpoch}$extension';
       final refererUri = referer == null ? null : Uri.tryParse(referer);
       final task = DownloadTask(
+        taskId: usesAbDownloads
+            ? 'ab_${DateTime.now().microsecondsSinceEpoch}'
+            : null,
         url: url,
         filename: filename,
         directory: 'AnimeTube',
@@ -527,6 +652,10 @@ class AnimeApiService extends ChangeNotifier {
           'quality': quality,
           'provider': provider,
           'episodeId': episodeId,
+          'poster': poster ?? '',
+          'sourceHost': uri.host,
+          'downloadKind': batchDownload ? 'batch' : 'video',
+          'downloadVariant': variant,
         }),
         headers: {
           'User-Agent': 'Mozilla/5.0 (AnimeTube/1.0)',
@@ -535,30 +664,41 @@ class AnimeApiService extends ChangeNotifier {
             'Referer': refererUri.toString(),
         },
       );
-      return FileDownloader().enqueue(task);
+      return await (usesAbDownloads
+          ? _abDownloads.enqueue(task)
+          : FileDownloader().enqueue(task));
     } finally {
       _enqueueingDownloads.remove(downloadKey);
     }
   }
 
-  Future<bool> pauseDownload(Task task) =>
-      task is DownloadTask ? FileDownloader().pause(task) : Future.value(false);
+  Future<bool> pauseDownload(Task task) => AbDownloadService.owns(task)
+      ? _abDownloads.action('pause', task.taskId)
+      : task is DownloadTask
+      ? FileDownloader().pause(task)
+      : Future.value(false);
 
-  Future<bool> resumeDownload(Task task) => task is DownloadTask
+  Future<bool> resumeDownload(Task task) => AbDownloadService.owns(task)
+      ? _abDownloads.action('resume', task.taskId)
+      : needsDownloadMigration(task)
+      ? Future.error(
+          const AnimeApiException(
+            'Unduhan lama perlu dimulai ulang melalui konfirmasi migrasi AB.',
+          ),
+        )
+      : task is DownloadTask
       ? FileDownloader().resume(task)
       : Future.value(false);
 
   Future<int> pauseAllDownloads() async {
     await initializeDownloads();
-    final records = await FileDownloader().database.allRecords(
-      group: downloadGroup,
-    );
+    final records = await getDownloadRecords();
     var paused = 0;
     for (final record in records) {
       if ((record.status == TaskStatus.running ||
               record.status == TaskStatus.enqueued) &&
           record.task is DownloadTask) {
-        if (await FileDownloader().pause(record.task as DownloadTask)) {
+        if (await pauseDownload(record.task)) {
           paused++;
         }
       }
@@ -568,13 +708,13 @@ class AnimeApiService extends ChangeNotifier {
 
   Future<int> resumeAllDownloads() async {
     await initializeDownloads();
-    final records = await FileDownloader().database.allRecords(
-      group: downloadGroup,
-    );
+    final records = await getDownloadRecords();
     var resumed = 0;
     for (final record in records) {
-      if (record.status == TaskStatus.paused && record.task is DownloadTask) {
-        if (await FileDownloader().resume(record.task as DownloadTask)) {
+      if (record.status == TaskStatus.paused &&
+          record.task is DownloadTask &&
+          !needsDownloadMigration(record.task)) {
+        if (await resumeDownload(record.task)) {
           resumed++;
         }
       }
@@ -582,18 +722,49 @@ class AnimeApiService extends ChangeNotifier {
     return resumed;
   }
 
-  Future<bool> retryDownload(Task task) async {
+  Future<bool> retryDownload(
+    Task task, {
+    bool confirmLegacyRestart = false,
+  }) async {
     if (task is! DownloadTask) return false;
+    if (needsDownloadMigration(task) && !confirmLegacyRestart) {
+      throw const AnimeApiException(
+        'Konfirmasi mulai ulang unduhan lama diperlukan.',
+      );
+    }
     final retryKey = 'retry::${task.taskId}';
     if (!_enqueueingDownloads.add(retryKey)) return false;
     try {
       await initializeDownloads();
+      if (needsDownloadMigration(task)) {
+        final records = await getDownloadRecords();
+        final unfinished = records.any(
+          (record) =>
+              record.taskId == task.taskId && !record.status.isFinalState,
+        );
+        final active = records.any(
+          (record) =>
+              record.taskId == task.taskId &&
+              !record.status.isFinalState &&
+              record.status != TaskStatus.paused,
+        );
+        // Explicit migration consent also permits cleanup of legacy partial data.
+        final stopped = !unfinished || await FileDownloader().cancel(task);
+        if (active && !stopped) {
+          throw const AnimeApiException(
+            'Unduhan lama belum dapat dihentikan. Coba lagi.',
+          );
+        }
+      }
       final dotIndex = task.filename.lastIndexOf('.');
       final suffix = '_retry_${DateTime.now().millisecondsSinceEpoch}';
       final filename = dotIndex > 0
           ? '${task.filename.substring(0, dotIndex)}$suffix${task.filename.substring(dotIndex)}'
           : '${task.filename}$suffix';
       final retryTask = DownloadTask(
+        taskId: usesAbDownloads
+            ? 'ab_${DateTime.now().microsecondsSinceEpoch}'
+            : null,
         url: task.url,
         filename: filename,
         headers: task.headers,
@@ -611,7 +782,9 @@ class AnimeApiService extends ChangeNotifier {
         displayName: task.displayName,
         options: task.options,
       );
-      final enqueued = await FileDownloader().enqueue(retryTask);
+      final enqueued = await (usesAbDownloads
+          ? _abDownloads.enqueue(retryTask)
+          : FileDownloader().enqueue(retryTask));
       if (enqueued) {
         if (downloadContentError(task) != null) {
           await deleteDownloadedFile(task);
@@ -625,7 +798,9 @@ class AnimeApiService extends ChangeNotifier {
     }
   }
 
-  Future<bool> cancelDownload(Task task) => FileDownloader().cancel(task);
+  Future<bool> cancelDownload(Task task) => AbDownloadService.owns(task)
+      ? _abDownloads.action('cancel', task.taskId)
+      : FileDownloader().cancel(task);
 
   Future<bool> openDownload(Task task) {
     if (downloadContentError(task) != null) return Future.value(false);
@@ -639,6 +814,11 @@ class AnimeApiService extends ChangeNotifier {
       _storage.getDownloadPublicPath(task.taskId);
 
   Future<void> removeDownloadRecord(String taskId) async {
+    if (taskId.startsWith('ab_')) {
+      if (!await _abDownloads.action('remove', taskId)) {
+        throw const AnimeApiException('Record AB belum dapat dihapus.');
+      }
+    }
     _downloadPublishErrors.remove(taskId);
     _downloadContentErrors.remove(taskId);
     await _storage.removeDownloadPublicPath(taskId);
@@ -672,6 +852,7 @@ class AnimeApiService extends ChangeNotifier {
         final metadata = Map<String, dynamic>.from(
           json.decode(record.task.metaData) as Map,
         );
+        if (!isPlayableDownload(record.task.filename, metadata)) continue;
         if (metadata['provider']?.toString() == provider &&
             metadata['episodeId']?.toString() == episodeId &&
             await deleteDownloadedFile(record.task)) {
@@ -702,6 +883,7 @@ class AnimeApiService extends ChangeNotifier {
         );
         final key =
             '${metadata['provider'] ?? ''}::${metadata['episodeId'] ?? ''}';
+        if (!isPlayableDownload(record.task.filename, metadata)) continue;
         if (watchedKeys.contains(key) &&
             await deleteDownloadedFile(record.task)) {
           removed++;
@@ -739,7 +921,11 @@ class AnimeApiService extends ChangeNotifier {
           forceRefresh: forceRefresh,
         ),
       };
-      await _storage.saveDetailSnapshot(detail);
+      try {
+        await _storage.saveDetailSnapshot(detail);
+      } catch (_) {
+        // Cache failure must not discard a successfully loaded provider response.
+      }
       return detail;
     } catch (_) {
       final snapshot = _storage.getDetailSnapshot(provider, animeId);
@@ -1007,6 +1193,39 @@ class AnimeApiService extends ChangeNotifier {
     final payload =
         _asStringMap(root['data']) ?? _asStringMap(root['detail']) ?? root;
     final normalized = Map<String, dynamic>.from(payload);
+
+    if (AnimeProviders.byId(provider).downloadOnly) {
+      if (payload['title'] is! String ||
+          (payload['title'] as String).trim().isEmpty) {
+        throw const AnimeApiException(
+          'Detail batch belum tersedia dari sumber.',
+        );
+      }
+      final info = _asStringMap(payload['info']) ?? const <String, dynamic>{};
+      normalized.addAll({
+        'japaneseTitle': info['japanese'],
+        'producers': info['producers'],
+        'type': info['type'],
+        'status': info['status'],
+        'totalEpisodes': info['total_episode'],
+        'score': info['score'],
+        'duration': info['duration'],
+        'releaseDate': info['released'],
+        'episodeList': <dynamic>[],
+        'batchDownloads': <Map<String, dynamic>>[
+          if (payload['download_links'] is List)
+            for (final group in payload['download_links'] as List)
+              if (group is Map && group['links'] is List)
+                for (final link in group['links'] as List)
+                  if (link is Map)
+                    {
+                      'group': group['resolution'] ?? 'Batch',
+                      'host': link['host'],
+                      'url': link['url'],
+                    },
+        ],
+      });
+    }
 
     normalized['poster'] ??= normalized['image'];
     normalized['poster'] ??= normalized['thumbnail'];
@@ -1339,23 +1558,18 @@ class AnimeApiService extends ChangeNotifier {
   Future<dynamic> _fetchJson(String path, {bool forceRefresh = false}) async {
     final fullUrl = '$baseUrl$path';
 
-    final serverWait = serverCooldownSeconds;
-    if (serverWait > 0) {
-      throw AnimeApiException(
-        'Server meminta jeda. Coba lagi dalam $serverWait detik.',
-        retryAfterSeconds: serverWait,
-      );
-    }
-
     final cached = _cache[fullUrl];
     if (!forceRefresh && cached != null && !cached.isExpired(cacheTtl)) {
       _cacheHits++;
       _safeNotifyListeners();
       if (kDebugMode) {
-        print('[API CACHE HIT - 0 Rate Limit Cost] $fullUrl');
+        print('[API CACHE HIT] ${_providerFromUrl(fullUrl)}');
       }
       return cached.data;
     }
+
+    await _restoreRateLimitState();
+    _checkServerCooldown();
 
     // Share one Future when several widgets request the same URL together.
     // This prevents duplicate network calls before the first response can be
@@ -1379,7 +1593,7 @@ class AnimeApiService extends ChangeNotifier {
       _lastManualRefresh[fullUrl] = now;
     }
 
-    final request = _performFetch(fullUrl);
+    final request = _requestQueue.run(() => _performFetch(fullUrl));
     _inFlightRequests[fullUrl] = request;
     try {
       return await request;
@@ -1391,68 +1605,141 @@ class AnimeApiService extends ChangeNotifier {
   }
 
   Future<dynamic> _performFetch(String fullUrl) async {
+    // A request queued before a 429 must not bypass the server's pause.
+    _checkServerCooldown();
     await _enforceRateLimit();
+    _checkServerCooldown();
     _networkRequestsThisSession++;
     final provider = _providerFromUrl(fullUrl);
 
     if (kDebugMode) {
       print(
-        '[API FETCH] (Used: $usedRequestsInWindow/$maxRequestsPerWindow, Remaining: $remainingRequests) $fullUrl',
+        '[API FETCH] $provider ($usedRequestsInWindow/$maxRequestsPerWindow)',
       );
     }
 
     try {
-      final response = await _httpClient
-          .get(
-            Uri.parse(fullUrl),
-            headers: {
+      final abort = Completer<void>();
+      final request =
+          http.AbortableRequest(
+              'GET',
+              Uri.parse(fullUrl),
+              abortTrigger: abort.future,
+            )
+            ..headers.addAll({
               'Accept': 'application/json',
               'User-Agent': 'AnimeViewerApp/1.0',
+            });
+      final response = await _httpClient
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(
+            const Duration(seconds: 15),
+            onTimeout: () {
+              if (!abort.isCompleted) abort.complete();
+              throw TimeoutException('API request timed out');
             },
-          )
-          .timeout(const Duration(seconds: 15));
+          );
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
-        final decoded = json.decode(response.body);
+        final decoded = json.decode(utf8.decode(response.bodyBytes));
         if (decoded is! Map<String, dynamic>) {
           throw const AnimeApiException(
             'Format respons server tidak dikenali.',
           );
         }
-        _cache[fullUrl] = CacheEntry(data: decoded, timestamp: DateTime.now());
-        await _storage.recordProviderRequest(provider, success: true);
+        _putCacheEntry(
+          _cache,
+          fullUrl,
+          decoded,
+          ttl: cacheTtl,
+          maxEntries: maxMainCacheEntries,
+        );
+        await _recordRequestHealth(provider, success: true);
         _safeNotifyListeners();
         return decoded;
       } else if (response.statusCode == 429) {
-        final retryAfter = int.tryParse(response.headers['retry-after'] ?? '');
-        final waitSeconds = (retryAfter ?? 60).clamp(1, 300);
-        _serverCooldownUntil = DateTime.now().add(
-          Duration(seconds: waitSeconds),
+        final requestedUntil = DateTime.now().add(
+          Duration(seconds: retryAfterSeconds(response.headers['retry-after'])),
         );
+        if (_serverCooldownUntil == null ||
+            requestedUntil.isAfter(_serverCooldownUntil!)) {
+          _serverCooldownUntil = requestedUntil;
+        }
+        final waitSeconds = serverCooldownSeconds;
         _safeNotifyListeners();
+        await _storage.saveApiServerCooldown(_serverCooldownUntil);
         throw AnimeApiException(
           'Batas request server tercapai. Coba lagi dalam $waitSeconds detik.',
           retryAfterSeconds: waitSeconds,
         );
       } else {
-        throw Exception(
-          'API Server Error (${response.statusCode}): ${response.reasonPhrase}',
-        );
+        throw AnimeApiException(switch (response.statusCode) {
+          401 || 403 =>
+            'Akses API ditolak. Jangan mengulang request; periksa akses atau hubungi penyedia.',
+          404 => 'Konten tidak ditemukan pada provider ini.',
+          >= 500 => 'Server provider sedang bermasalah. Coba lagi nanti.',
+          _ => 'Permintaan API gagal (HTTP ${response.statusCode}).',
+        });
       }
     } catch (e) {
-      await _storage.recordProviderRequest(
+      await _recordRequestHealth(
         provider,
         success: false,
         error: readableError(e),
       );
       if (kDebugMode) {
-        print('[API ERROR] $fullUrl : $e');
+        print('[API ERROR] $provider: ${readableError(e)}');
       }
       // If we have expired cached data, return it as fallback on network failure
       if (_cache.containsKey(fullUrl)) {
         return _cache[fullUrl]!.data;
       }
       rethrow;
+    }
+  }
+
+  void _checkServerCooldown() {
+    final seconds = serverCooldownSeconds;
+    if (seconds > 0) {
+      throw AnimeApiException(
+        'Server meminta jeda. Coba lagi dalam $seconds detik.',
+        retryAfterSeconds: seconds,
+      );
+    }
+  }
+
+  /// Retry-After permits delta seconds or an HTTP-date. Never shorten long pauses.
+  @visibleForTesting
+  static int retryAfterSeconds(String? header, {DateTime? now}) {
+    final value = header?.trim() ?? '';
+    final seconds = int.tryParse(value);
+    if (seconds != null && seconds >= 0 && seconds <= 31536000) {
+      return seconds == 0 ? 1 : seconds;
+    }
+    try {
+      final milliseconds = parseHttpDate(
+        value,
+      ).difference(now ?? DateTime.now()).inMilliseconds;
+      return milliseconds > 0 ? (milliseconds / 1000).ceil() : 1;
+    } catch (_) {
+      return 60;
+    }
+  }
+
+  Future<void> _recordRequestHealth(
+    String provider, {
+    required bool success,
+    String? error,
+  }) async {
+    try {
+      await _storage.recordProviderRequest(
+        provider,
+        success: success,
+        error: error,
+      );
+    } catch (_) {
+      // Local diagnostic failure must not turn a successful response into an error.
     }
   }
 
@@ -1948,27 +2235,31 @@ class AnimeApiService extends ChangeNotifier {
       '/anime/donghua/home/$page',
       forceRefresh: forceRefresh,
     );
-    final data = json['data'] ?? {};
-    List<AnimeItem> list = [];
-    if (data['animeList'] is List) {
-      for (var item in data['animeList']) {
-        list.add(AnimeItem.fromJson(item, provider: 'donghua'));
+    final data = json['data'];
+    if (data is Map && data['animeList'] is List) {
+      final list = <AnimeItem>[];
+      for (final item in data['animeList'] as List) {
+        final map = _asStringMap(item);
+        if (map != null) list.add(AnimeItem.fromJson(map, provider: 'donghua'));
       }
+      return list;
     }
-    return list;
+    return parseProviderAnimeList(json, provider: 'donghua');
   }
 
   Future<List<AnimeItem>> searchDonghua(String query, {int page = 1}) async {
     final clean = Uri.encodeComponent(query.trim());
     final json = await _fetchJson('/anime/donghua/search/$clean/$page');
-    final data = json['data'] ?? {};
-    List<AnimeItem> list = [];
-    if (data['animeList'] is List) {
-      for (var item in data['animeList']) {
-        list.add(AnimeItem.fromJson(item, provider: 'donghua'));
+    final data = json['data'];
+    if (data is Map && data['animeList'] is List) {
+      final list = <AnimeItem>[];
+      for (final item in data['animeList'] as List) {
+        final map = _asStringMap(item);
+        if (map != null) list.add(AnimeItem.fromJson(map, provider: 'donghua'));
       }
+      return list;
     }
-    return list;
+    return parseProviderAnimeList(json, provider: 'donghua');
   }
 
   Future<AnimeDetail> getDonghuaDetail(
@@ -1995,5 +2286,277 @@ class AnimeApiService extends ChangeNotifier {
     );
     final data = json['data'] ?? {};
     return EpisodeStreamData.fromJson(data, slug, provider: 'donghua');
+  }
+
+  // ==========================================
+  // JIKAN (MYANIMELIST) INFORMATION API
+  // ==========================================
+
+  Future<dynamic> _fetchJikanJson(
+    String path, {
+    bool forceRefresh = false,
+  }) async {
+    final fullUrl = '$jikanBaseUrl$path';
+    final cached = _jikanCache[fullUrl];
+    if (!forceRefresh && cached != null && !cached.isExpired(jikanCacheTtl)) {
+      return cached.data;
+    }
+
+    final cooldown = _jikanCooldownUntil;
+    if (cooldown != null) {
+      final remainingMs = cooldown.difference(DateTime.now()).inMilliseconds;
+      if (remainingMs > 0) {
+        if (cached != null) return cached.data;
+        final waitSec = (remainingMs / 1000).ceil();
+        throw AnimeApiException(
+          'Batas request informasi anime tercapai. Coba lagi dalam $waitSec detik.',
+          retryAfterSeconds: waitSec,
+        );
+      }
+      _jikanCooldownUntil = null;
+    }
+
+    // Deduplicate concurrent identical Jikan requests to stay within rate limits.
+    final inFlight = _jikanInFlightRequests[fullUrl];
+    if (inFlight != null) return inFlight;
+
+    final request = _jikanQueue.run(() => _performJikanFetch(fullUrl));
+    _jikanInFlightRequests[fullUrl] = request;
+    try {
+      return await request;
+    } finally {
+      if (identical(_jikanInFlightRequests[fullUrl], request)) {
+        _jikanInFlightRequests.remove(fullUrl);
+      }
+    }
+  }
+
+  Future<dynamic> _performJikanFetch(String fullUrl) async {
+    final cooldown = _jikanCooldownUntil;
+    if (cooldown != null && cooldown.isAfter(DateTime.now())) {
+      if (_jikanCache.containsKey(fullUrl)) {
+        return _jikanCache[fullUrl]!.data;
+      }
+      final waitSec =
+          (cooldown.difference(DateTime.now()).inMilliseconds / 1000).ceil();
+      throw AnimeApiException(
+        'Batas request informasi anime tercapai. Coba lagi dalam $waitSec detik.',
+        retryAfterSeconds: waitSec,
+      );
+    }
+
+    try {
+      final abort = Completer<void>();
+      final request =
+          http.AbortableRequest(
+              'GET',
+              Uri.parse(fullUrl),
+              abortTrigger: abort.future,
+            )
+            ..headers.addAll({
+              'Accept': 'application/json',
+              'User-Agent': 'AnimeTube/1.0',
+            });
+      final response = await _httpClient
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(
+            const Duration(seconds: 12),
+            onTimeout: () {
+              if (!abort.isCompleted) abort.complete();
+              throw TimeoutException('Jikan request timed out');
+            },
+          );
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final decoded = json.decode(utf8.decode(response.bodyBytes));
+        if (decoded is Map<String, dynamic>) {
+          _putCacheEntry(
+            _jikanCache,
+            fullUrl,
+            decoded,
+            ttl: jikanCacheTtl,
+            maxEntries: maxJikanCacheEntries,
+          );
+          return decoded;
+        }
+        return decoded;
+      } else if (response.statusCode == 429) {
+        final header = response.headers['retry-after'];
+        final waitSec = header != null
+            ? retryAfterSeconds(header).clamp(1, 30)
+            : 2;
+        final requestedUntil = DateTime.now().add(Duration(seconds: waitSec));
+        if (_jikanCooldownUntil == null ||
+            requestedUntil.isAfter(_jikanCooldownUntil!)) {
+          _jikanCooldownUntil = requestedUntil;
+        }
+        if (_jikanCache.containsKey(fullUrl)) {
+          return _jikanCache[fullUrl]!.data;
+        }
+        throw AnimeApiException(
+          'Batas request informasi anime tercapai. Coba lagi dalam $waitSec detik.',
+          retryAfterSeconds: waitSec,
+        );
+      } else if (response.statusCode == 404) {
+        return null;
+      } else {
+        throw AnimeApiException(
+          'Gagal memuat informasi anime dari database (HTTP ${response.statusCode}).',
+        );
+      }
+    } catch (e) {
+      if (_jikanCache.containsKey(fullUrl)) {
+        return _jikanCache[fullUrl]!.data;
+      }
+      if (kDebugMode) {
+        print('[JIKAN API ERROR] ${readableError(e)}');
+      }
+      rethrow;
+    }
+  }
+
+  /// Search anime purely for information from MyAnimeList via Jikan
+  Future<List<JikanAnimeInfo>> searchJikanAnime(
+    String query, {
+    int limit = 10,
+    bool forceRefresh = false,
+  }) async {
+    final clean = Uri.encodeComponent(query.trim());
+    if (clean.isEmpty) return const [];
+    final json = await _fetchJikanJson(
+      '/anime?q=$clean&limit=$limit',
+      forceRefresh: forceRefresh,
+    );
+    if (json is! Map || json['data'] is! List) return const [];
+    final results = <JikanAnimeInfo>[];
+    for (final item in json['data'] as List) {
+      if (item is Map) {
+        results.add(JikanAnimeInfo.fromJson(Map<String, dynamic>.from(item)));
+      }
+    }
+    return results;
+  }
+
+  /// Get comprehensive anime details from MyAnimeList via Jikan
+  Future<JikanAnimeInfo?> getJikanAnimeDetail(
+    int malId, {
+    bool forceRefresh = false,
+  }) async {
+    final json = await _fetchJikanJson(
+      '/anime/$malId/full',
+      forceRefresh: forceRefresh,
+    );
+    if (json is! Map || json['data'] is! Map) return null;
+    return JikanAnimeInfo.fromJson(
+      Map<String, dynamic>.from(json['data'] as Map),
+    );
+  }
+
+  /// Fetch characters and Japanese voice actors (seiyuu) for an anime
+  Future<List<JikanCharacter>> getJikanCharacters(
+    int malId, {
+    bool forceRefresh = false,
+  }) async {
+    final json = await _fetchJikanJson(
+      '/anime/$malId/characters',
+      forceRefresh: forceRefresh,
+    );
+    if (json is! Map || json['data'] is! List) return const [];
+    final characters = <JikanCharacter>[];
+    for (final item in json['data'] as List) {
+      if (item is Map) {
+        characters.add(
+          JikanCharacter.fromJson(Map<String, dynamic>.from(item)),
+        );
+      }
+    }
+    return characters;
+  }
+
+  /// Browse top anime from MyAnimeList
+  Future<List<JikanAnimeInfo>> getJikanTopAnime({
+    int page = 1,
+    String? filter,
+    bool forceRefresh = false,
+  }) async {
+    final filterQuery = filter != null && filter.isNotEmpty
+        ? '&filter=$filter'
+        : '';
+    final json = await _fetchJikanJson(
+      '/top/anime?page=$page$filterQuery',
+      forceRefresh: forceRefresh,
+    );
+    if (json is! Map || json['data'] is! List) return const [];
+    final results = <JikanAnimeInfo>[];
+    for (final item in json['data'] as List) {
+      if (item is Map) {
+        results.add(JikanAnimeInfo.fromJson(Map<String, dynamic>.from(item)));
+      }
+    }
+    return results;
+  }
+
+  /// Automatically find matching Jikan anime info based on raw title from provider
+  Future<JikanAnimeInfo?> findJikanInfoByTitle(
+    String rawTitle, {
+    bool forceRefresh = false,
+  }) async {
+    final sanitized = _sanitizeTitleForSearch(rawTitle);
+    if (sanitized.isEmpty) return null;
+
+    try {
+      final candidates = await searchJikanAnime(
+        sanitized,
+        limit: 5,
+        forceRefresh: forceRefresh,
+      );
+      if (candidates.isEmpty) {
+        // Try with first 3 keywords if sanitized has no match
+        final words = rawTitle
+            .replaceAll(RegExp(r'[^a-zA-Z0-9\s]'), ' ')
+            .split(RegExp(r'\s+'))
+            .where((w) => w.isNotEmpty)
+            .take(3)
+            .join(' ');
+        if (words.isNotEmpty &&
+            words.toLowerCase() != sanitized.toLowerCase()) {
+          final fallback = await searchJikanAnime(
+            words,
+            limit: 3,
+            forceRefresh: forceRefresh,
+          );
+          if (fallback.isNotEmpty) return fallback.first;
+        }
+        return null;
+      }
+
+      // Check for exact title match
+      final lowerSanitized = sanitized.toLowerCase();
+      for (final item in candidates) {
+        if (item.title.toLowerCase() == lowerSanitized ||
+            (item.titleEnglish != null &&
+                item.titleEnglish!.toLowerCase() == lowerSanitized)) {
+          return item;
+        }
+      }
+      return candidates.first;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String _sanitizeTitleForSearch(String title) {
+    var clean = title;
+    clean = clean.replaceAll(
+      RegExp(
+        r'\[.*?\]|\(.*?\)|subtitle\s+indonesia|sub\s+indo|batch|complete|tamat|season\s+\d+|s\d+|part\s+\d+|episode\s+\d+|eps\s+\d+',
+        caseSensitive: false,
+      ),
+      ' ',
+    );
+    clean = clean.replaceAll(RegExp(r'[^a-zA-Z0-9\s-]'), ' ');
+    clean = clean.replaceAll(RegExp(r'\s+'), ' ').trim();
+    return clean;
   }
 }

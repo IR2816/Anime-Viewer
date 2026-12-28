@@ -25,6 +25,33 @@ void main() {
       expect(PlayerNavigationGuard.isBlockedHost('video.example.com'), isFalse);
     });
 
+    test('memblokir ekstensi file berbahaya yang berisiko malware', () {
+      expect(
+        PlayerNavigationGuard.isDangerousDownload(
+          Uri.parse('https://evil.example.test/installer.apk'),
+        ),
+        isTrue,
+      );
+      expect(
+        PlayerNavigationGuard.isDangerousDownload(
+          Uri.parse('https://evil.example.test/setup.exe'),
+        ),
+        isTrue,
+      );
+      expect(
+        PlayerNavigationGuard.isDownloadCandidate(
+          Uri.parse('https://evil.example.test/installer.apk'),
+        ),
+        isFalse,
+      );
+      expect(
+        PlayerNavigationGuard.isDangerousDownload(
+          Uri.parse('https://files.example.test/anime-batch.zip'),
+        ),
+        isFalse,
+      );
+    });
+
     test('mengizinkan redirect awal non-iklan', () {
       expect(
         PlayerNavigationGuard.shouldAllowMainFrame(

@@ -107,6 +107,15 @@ void main() {
     await tester.pump();
     expect(find.widgetWithText(ListTile, 'Animekompi'), findsOneWidget);
     expect(find.text('BELUM KOMPATIBEL'), findsNothing);
+    await tester.enterText(find.byType(TextField).last, 'Kusonime');
+    await tester.pump();
+    expect(find.widgetWithText(ListTile, 'Kusonime'), findsOneWidget);
+    expect(find.text('Download batch'), findsOneWidget);
+    for (final name in ['Nimegami', 'Alqanime', 'Kuramanime']) {
+      await tester.enterText(find.byType(TextField).last, name);
+      await tester.pump();
+      expect(find.widgetWithText(ListTile, name), findsNothing);
+    }
   });
 
   testWidgets('provider 18+ meminta konfirmasi usia sebelum dipilih', (
@@ -173,7 +182,7 @@ void main() {
 
     await tester.pump(const Duration(milliseconds: 300));
     expect(tester.takeException(), isNull);
-    expect(find.text('Lihat detail'), findsOneWidget);
+    expect(find.text('Buka anime'), findsOneWidget);
   });
 
   testWidgets('kartu tersimpan membuka detail seri dalam satu tap', (
@@ -336,6 +345,14 @@ void main() {
                   'title': 'Episode Terbaru',
                   'episodeId': 'seri-otomatis-episode-12',
                 },
+                {
+                  'title': 'Seri Otomatis Episode 2',
+                  'episodeId': 'seri-otomatis-episode-2',
+                },
+                {
+                  'title': 'Seri Otomatis Episode 1',
+                  'episodeId': 'seri-otomatis-episode-1',
+                },
               ],
             },
           }),
@@ -378,6 +395,14 @@ void main() {
 
     expect(requestedPaths, contains('/anime/anime/seri-otomatis'));
     expect(find.byType(WatchScreen), findsOneWidget);
+    expect(
+      tester.widget<WatchScreen>(find.byType(WatchScreen)).episodeSlug,
+      'seri-otomatis-episode-1',
+    );
+    expect(
+      requestedPaths,
+      isNot(contains('/anime/episode/seri-otomatis-episode-12')),
+    );
   });
 
   testWidgets('kategori Nekopoi tetap responsif pada layar sempit', (

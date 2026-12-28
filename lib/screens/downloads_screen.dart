@@ -3,13 +3,21 @@ import 'dart:convert';
 
 import 'package:background_downloader/background_downloader.dart';
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
+
+import '../utils/image_helper.dart';
+import '../services/storage_service.dart';
+import '../models/anime_provider.dart';
 
 import '../services/anime_api_service.dart';
 import '../theme/app_theme.dart';
 import 'offline_player_screen.dart';
+import '../utils/download_file_type.dart';
+import '../widgets/dated_download_list.dart';
 
 class DownloadsScreen extends StatefulWidget {
-  const DownloadsScreen({super.key});
+  final bool offlineOnly;
+  const DownloadsScreen({super.key, this.offlineOnly = false});
 
   @override
   State<DownloadsScreen> createState() => _DownloadsScreenState();
@@ -23,6 +31,10 @@ class _DownloadsScreenState extends State<DownloadsScreen>
   Timer? _reloadDebounce;
   List<TaskRecord> _records = [];
   final Map<String, TaskProgressUpdate> _liveProgress = {};
+  final Map<String, ValueNotifier<TaskProgressUpdate?>> _progressSignals = {};
+
+  ValueNotifier<TaskProgressUpdate?> _progressFor(String id) =>
+      _progressSignals.putIfAbsent(id, () => ValueNotifier(_liveProgress[id]));
   bool _loading = true;
   bool _refreshing = false;
   int _loadGeneration = 0;
@@ -33,6 +45,7 @@ class _DownloadsScreenState extends State<DownloadsScreen>
   @override
   void initState() {
     super.initState();
+    if (widget.offlineOnly) _filter = _DownloadFilter.complete;
     WidgetsBinding.instance.addObserver(this);
     _subscription = _api.downloadUpdates.listen(
       _handleDownloadUpdate,
@@ -52,6 +65,9 @@ class _DownloadsScreenState extends State<DownloadsScreen>
     _reloadDebounce?.cancel();
     _api.removeListener(_scheduleLoad);
     _searchController.dispose();
+    for (final signal in _progressSignals.values) {
+      signal.dispose();
+    }
     super.dispose();
   }
 
@@ -64,20 +80,23 @@ class _DownloadsScreenState extends State<DownloadsScreen>
 
   void _handleDownloadUpdate(TaskUpdate update) {
     if (update.task.group != AnimeApiService.downloadGroup) return;
+    if (update is TaskStatusUpdate && update.status.isFinalState) {
+      _liveProgress.remove(update.task.taskId);
+      _progressSignals[update.task.taskId]?.value = null;
+    }
     if (update is TaskProgressUpdate) {
       _liveProgress[update.task.taskId] = update;
       final index = _records.indexWhere(
         (record) => record.taskId == update.task.taskId,
       );
       if (index >= 0 && mounted) {
-        setState(() {
-          _records[index] = _records[index].copyWith(
-            progress: update.progress,
-            expectedFileSize: update.hasExpectedFileSize
-                ? update.expectedFileSize
-                : _records[index].expectedFileSize,
-          );
-        });
+        _records[index] = _records[index].copyWith(
+          progress: update.progress,
+          expectedFileSize: update.hasExpectedFileSize
+              ? update.expectedFileSize
+              : _records[index].expectedFileSize,
+        );
+        _progressFor(update.task.taskId).value = update;
         return;
       }
     }
@@ -122,6 +141,9 @@ class _DownloadsScreenState extends State<DownloadsScreen>
 
   Future<void> _reloadFromDatabase() {
     _liveProgress.clear();
+    for (final signal in _progressSignals.values) {
+      signal.value = null;
+    }
     return _load();
   }
 
@@ -180,6 +202,10 @@ class _DownloadsScreenState extends State<DownloadsScreen>
   List<TaskRecord> get _visibleRecords {
     final normalizedQuery = _query.trim().toLowerCase();
     return _records.where((record) {
+      if (widget.offlineOnly &&
+          (record.status != TaskStatus.complete || _isInvalidContent(record))) {
+        return false;
+      }
       if (!_matchesFilter(record)) return false;
       if (normalizedQuery.isEmpty) return true;
       final metadata = _metadata(record.task);
@@ -187,6 +213,7 @@ class _DownloadsScreenState extends State<DownloadsScreen>
         metadata['title'],
         metadata['quality'],
         metadata['provider'],
+        Uri.tryParse(record.task.url)?.host,
         record.task.filename,
       ].any(
         (value) =>
@@ -327,6 +354,40 @@ class _DownloadsScreenState extends State<DownloadsScreen>
     );
   }
 
+  Future<void> _resumeOrRetry(Task task, {bool retry = false}) async {
+    final migrate = _api.needsDownloadMigration(task);
+    if (migrate) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Pindahkan unduhan ke AB?'),
+          content: const Text(
+            'Unduhan ini dibuat mesin lama. Progres parsial tidak kompatibel '
+            'dan download akan dimulai ulang dari nol. File yang sudah selesai '
+            'tidak dihapus. Lanjutkan?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Mulai ulang'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    await _run(
+      () => migrate || retry
+          ? _api.retryDownload(task, confirmLegacyRestart: migrate)
+          : _api.resumeDownload(task),
+      'Unduhan belum dapat dilanjutkan.',
+    );
+  }
+
   Future<void> _removeRecord(TaskRecord record) async {
     try {
       if (record.status == TaskStatus.complete) {
@@ -382,7 +443,10 @@ class _DownloadsScreenState extends State<DownloadsScreen>
   Future<void> _openRecord(TaskRecord record) async {
     final publicPath = _api.downloadPublicPath(record.task);
     final metadata = _metadata(record.task);
-    if (publicPath != null && publicPath.startsWith('content://') && mounted) {
+    if (isPlayableDownload(record.task.filename, metadata) &&
+        publicPath != null &&
+        publicPath.startsWith('content://') &&
+        mounted) {
       await Navigator.push(
         context,
         MaterialPageRoute(
@@ -402,7 +466,7 @@ class _DownloadsScreenState extends State<DownloadsScreen>
 
   String _recordStatusLabel(TaskRecord record) {
     try {
-      if (_isInvalidContent(record)) return 'Bukan file video';
+      if (_isInvalidContent(record)) return 'File tidak valid';
       if (record.status == TaskStatus.complete &&
           _api.downloadPublicPath(record.task) == null) {
         if (_api.isPublishingDownload(record.task)) return 'Memindahkan';
@@ -469,9 +533,9 @@ class _DownloadsScreenState extends State<DownloadsScreen>
                     const SizedBox(height: 2),
                     Text(
                       runningList.isNotEmpty
-                          ? 'Mengunduh ${runningList.length} file • mesin lokal'
+                          ? 'Mengunduh ${runningList.length} file • ${_api.usesAbDownloads ? "AB Download Manager" : "mesin lokal"}'
                           : activeList.isNotEmpty
-                          ? 'Semua unduhan aktif sedang dijeda'
+                          ? 'Menunggu antrean atau jaringan yang sesuai'
                           : 'Siap mengunduh episode anime',
                       style: const TextStyle(
                         color: AppTheme.ytTextSecondary,
@@ -630,7 +694,7 @@ class _DownloadsScreenState extends State<DownloadsScreen>
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    '$complete video offline${offlineBytes > 0 ? ' • sekitar ${_formatBytes(offlineBytes)}' : ''}',
+                    '$complete file offline${offlineBytes > 0 ? ' • sekitar ${_formatBytes(offlineBytes)}' : ''}',
                     style: const TextStyle(
                       color: AppTheme.ytTextSecondary,
                       fontSize: 11,
@@ -839,53 +903,62 @@ class _DownloadsScreenState extends State<DownloadsScreen>
                       }
                       return RefreshIndicator(
                         onRefresh: _reloadFromDatabase,
-                        child: ListView.separated(
-                          padding: const EdgeInsets.all(12),
-                          itemCount: records.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        child: DatedDownloadList<TaskRecord>(
+                          items: records,
+                          dateOf: (record) => record.task.creationTime,
                           itemBuilder: (_, index) {
                             try {
                               final record = records[index];
                               final task = record.task;
                               final invalidContent = _isInvalidContent(record);
-                              return _DownloadCard(
+                              return ValueListenableBuilder<
+                                TaskProgressUpdate?
+                              >(
                                 key: ValueKey(task.taskId),
-                                record: record,
-                                metadata: _metadata(task),
-                                statusLabel: _recordStatusLabel(record),
-                                statusColor: invalidContent
-                                    ? Colors.redAccent
-                                    : record.status == TaskStatus.complete &&
-                                          _api.downloadPublicPath(task) == null
-                                    ? Colors.orangeAccent
-                                    : _statusColor(record.status),
-                                publicPath: _api.downloadPublicPath(task),
-                                publishError: _api.downloadPublishError(task),
-                                isInvalidContent: invalidContent,
-                                isPublishing: _api.isPublishingDownload(task),
-                                liveProgress: _liveProgress[task.taskId],
-                                onOpen: () => _openRecord(record),
-                                onPause: () => _run(
-                                  () => _api.pauseDownload(task),
-                                  'Server tidak mendukung pause.',
+                                valueListenable: _progressFor(task.taskId),
+                                builder: (context, progress, _) => RepaintBoundary(
+                                  child: DownloadItemCard(
+                                    allowNetworkPoster: !widget.offlineOnly,
+                                    key: ValueKey(task.taskId),
+                                    record: record,
+                                    metadata: _metadata(task),
+                                    statusLabel: _recordStatusLabel(record),
+                                    statusColor: invalidContent
+                                        ? Colors.redAccent
+                                        : record.status ==
+                                                  TaskStatus.complete &&
+                                              _api.downloadPublicPath(task) ==
+                                                  null
+                                        ? Colors.orangeAccent
+                                        : _statusColor(record.status),
+                                    publicPath: _api.downloadPublicPath(task),
+                                    publishError: _api.downloadPublishError(
+                                      task,
+                                    ),
+                                    isInvalidContent: invalidContent,
+                                    isPublishing: _api.isPublishingDownload(
+                                      task,
+                                    ),
+                                    liveProgress: progress,
+                                    onOpen: () => _openRecord(record),
+                                    onPause: () => _run(
+                                      () => _api.pauseDownload(task),
+                                      'Server tidak mendukung pause.',
+                                    ),
+                                    onResume: () => _resumeOrRetry(task),
+                                    onRetry: () =>
+                                        _resumeOrRetry(task, retry: true),
+                                    onPublish: () => _run(
+                                      () => _api.publishDownload(task),
+                                      'File belum dapat dipindahkan ke folder Download.',
+                                    ),
+                                    onCancel: () => _run(
+                                      () => _api.cancelDownload(task),
+                                      'Download tidak dapat dibatalkan.',
+                                    ),
+                                    onRemove: () => _removeRecord(record),
+                                  ),
                                 ),
-                                onResume: () => _run(
-                                  () => _api.resumeDownload(task),
-                                  'Download tidak dapat dilanjutkan.',
-                                ),
-                                onRetry: () => _run(
-                                  () => _api.retryDownload(task),
-                                  'Download gagal dimulai ulang.',
-                                ),
-                                onPublish: () => _run(
-                                  () => _api.publishDownload(task),
-                                  'File belum dapat dipindahkan ke folder Download.',
-                                ),
-                                onCancel: () => _run(
-                                  () => _api.cancelDownload(task),
-                                  'Download tidak dapat dibatalkan.',
-                                ),
-                                onRemove: () => _removeRecord(record),
                               );
                             } catch (_) {
                               return Container(
@@ -950,7 +1023,8 @@ class _FilterChip extends StatelessWidget {
   }
 }
 
-class _DownloadCard extends StatelessWidget {
+class DownloadItemCard extends StatelessWidget {
+  final bool allowNetworkPoster;
   final TaskRecord record;
   final Map<String, dynamic> metadata;
   final String statusLabel;
@@ -968,8 +1042,9 @@ class _DownloadCard extends StatelessWidget {
   final VoidCallback onCancel;
   final VoidCallback onRemove;
 
-  const _DownloadCard({
+  const DownloadItemCard({
     super.key,
+    this.allowNetworkPoster = true,
     required this.record,
     required this.metadata,
     required this.statusLabel,
@@ -1028,7 +1103,7 @@ class _DownloadCard extends StatelessWidget {
     if (dot > 0 && dot < filename.length - 1) {
       return filename.substring(dot + 1).toUpperCase();
     }
-    return 'MP4';
+    return 'FILE';
   }
 
   @override
@@ -1042,7 +1117,21 @@ class _DownloadCard extends StatelessWidget {
         : 0.0;
     final title = metadata['title']?.toString() ?? task.displayName;
     final quality = metadata['quality']?.toString() ?? 'Video';
-    final provider = metadata['provider']?.toString().toUpperCase() ?? '';
+    final providerId = metadata['provider']?.toString() ?? '';
+    final provider = AnimeProviders.isSelectable(providerId)
+        ? AnimeProviders.byId(providerId).name
+        : 'Provider tidak diketahui';
+    final sourceHost = Uri.tryParse(task.url)?.host ?? '';
+    var poster = metadata['poster']?.toString() ?? '';
+    if (poster.isEmpty) {
+      for (final history in StorageService().getHistory()) {
+        if (history.provider == providerId &&
+            history.episodeId == metadata['episodeId']) {
+          poster = history.poster;
+          break;
+        }
+      }
+    }
     final expectedFileSize = liveProgress?.hasExpectedFileSize == true
         ? liveProgress!.expectedFileSize
         : record.expectedFileSize;
@@ -1073,31 +1162,37 @@ class _DownloadCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // ADM Style Format Badge
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: record.status == TaskStatus.complete
-                      ? Colors.green.withValues(alpha: 0.16)
-                      : record.status == TaskStatus.running
-                      ? AppTheme.ytRed.withValues(alpha: 0.16)
-                      : AppTheme.ytChipBackground,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: statusColor.withValues(alpha: 0.4),
-                    width: 0.8,
-                  ),
-                ),
-                child: Center(
-                  child: Text(
-                    ext,
-                    style: TextStyle(
-                      color: statusColor,
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(
+                  width: 88,
+                  height: 124,
+                  child: poster.isEmpty || !allowNetworkPoster
+                      ? ColoredBox(
+                          color: AppTheme.ytSurface,
+                          child: Center(
+                            child: Text(
+                              ext,
+                              style: const TextStyle(
+                                color: AppTheme.ytTextSecondary,
+                              ),
+                            ),
+                          ),
+                        )
+                      : CachedNetworkImage(
+                          imageUrl: ImageHelper.getProxiedUrl(poster),
+                          fit: BoxFit.cover,
+                          memCacheWidth: ImageHelper.decodeWidth(context, 88),
+                          fadeInDuration: ImageHelper.fadeDuration(context),
+                          placeholder: (_, _) => const ColoredBox(
+                            color: AppTheme.ytSurface,
+                            child: Icon(Icons.movie_outlined),
+                          ),
+                          errorWidget: (_, _, _) => const ColoredBox(
+                            color: AppTheme.ytSurface,
+                            child: Icon(Icons.movie_outlined),
+                          ),
+                        ),
                 ),
               ),
               const SizedBox(width: 12),
@@ -1117,30 +1212,39 @@ class _DownloadCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '$quality${provider.isEmpty ? '' : ' • $provider'}'
-                      ' • ${_formatCreatedAt(task.creationTime)}',
+                      '$provider • $quality',
                       style: const TextStyle(
                         color: AppTheme.ytTextSecondary,
                         fontSize: 11,
                       ),
                     ),
+                    const SizedBox(height: 6),
+                    Text(
+                      sourceHost.isEmpty ? 'Situs tidak diketahui' : sourceHost,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: AppTheme.brandCyan,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      expectedFileSize > 0
+                          ? _formatBytes(expectedFileSize)
+                          : 'Ukuran belum diketahui',
+                      style: const TextStyle(
+                        color: AppTheme.ytTextPrimary,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '$statusLabel • ${_formatCreatedAt(task.creationTime)}',
+                      style: TextStyle(color: statusColor, fontSize: 11),
+                    ),
                   ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: statusColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  statusLabel,
-                  style: TextStyle(
-                    color: statusColor,
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                  ),
                 ),
               ),
             ],
@@ -1169,7 +1273,7 @@ class _DownloadCard extends StatelessWidget {
                       : transferParts.isEmpty
                       ? '${(progress * 100).round()}%'
                       : '${(progress * 100).round()}% • ${transferParts.join(' • ')}',
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: AppTheme.ytTextTertiary,
@@ -1216,10 +1320,17 @@ class _DownloadCard extends StatelessWidget {
                     visualDensity: VisualDensity.compact,
                   ),
                   onPressed: onOpen,
-                  icon: const Icon(Icons.play_arrow, size: 16),
-                  label: const Text(
-                    'Buka / Putar',
-                    style: TextStyle(fontSize: 12),
+                  icon: Icon(
+                    isPlayableDownload(task.filename, metadata)
+                        ? Icons.play_arrow
+                        : Icons.open_in_new,
+                    size: 16,
+                  ),
+                  label: Text(
+                    isPlayableDownload(task.filename, metadata)
+                        ? 'Buka / Putar'
+                        : 'Buka file',
+                    style: const TextStyle(fontSize: 12),
                   ),
                 ),
               if (record.status == TaskStatus.running)

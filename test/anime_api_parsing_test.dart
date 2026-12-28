@@ -185,9 +185,9 @@ void main() {
 
   group('Provider multi-domain', () {
     test(
-      'katalog hanya mengaktifkan sumber dengan rantai streaming lengkap',
+      'katalog mengaktifkan streaming lengkap atau provider khusus batch',
       () {
-        expect(AnimeProviders.selectable, hasLength(12));
+        expect(AnimeProviders.selectable, hasLength(13));
         expect(AnimeProviders.isSelectable('animekompi'), isTrue);
         expect(AnimeProviders.isSelectable('nekopoi'), isTrue);
         expect(AnimeProviders.byId('nekopoi').ageRestricted, isTrue);
@@ -197,7 +197,9 @@ void main() {
           AnimeProviders.byId('nekopoi').homePath(page: 2),
           '/anime/nekopoi/latest-hentai?page=2',
         );
-        expect(AnimeProviders.isSelectable('kusonime'), isFalse);
+        expect(AnimeProviders.isSelectable('kusonime'), isTrue);
+        expect(AnimeProviders.byId('kusonime').downloadOnly, isTrue);
+        expect(AnimeProviders.byId('kusonime').supportsStreaming, isFalse);
         expect(AnimeProviders.isSelectable('kura'), isFalse);
         expect(
           AnimeProviders.byId('animekompi').searchPath('one piece'),
@@ -568,6 +570,41 @@ void main() {
           throwsA(isA<AnimeApiException>()),
         );
         expect(calls, 1);
+      },
+    );
+
+    test(
+      'Donghua home dan search membaca format respons terbaru tanpa data.animeList',
+      () async {
+        await StorageService().saveApiServerCooldown(null);
+        service.resetTransientStateForTesting();
+        service.httpClientForTesting = MockClient((request) async {
+          if (request.url.path == '/anime/donghua/home/1') {
+            return http.Response(
+              '{"status":"success","latest_release":[{"title":"Battle Through the Heavens","slug":"btth","poster":"https://example.com/btth.jpg","status":"Ongoing"}],"completed_donghua":[{"title":"Renegade Immortal","slug":"renegade","poster":"https://example.com/ri.jpg","status":"Completed"}]}',
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          if (request.url.path == '/anime/donghua/search/battle/1') {
+            return http.Response(
+              '{"creator":"test","data":[{"title":"Battle Through the Heavens","slug":"btth","poster":"https://example.com/btth.jpg"}]}',
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response('{}', 404);
+        });
+
+        final home = await service.getDonghuaHome(page: 1, forceRefresh: true);
+        expect(home, hasLength(2));
+        expect(home.first.title, 'Battle Through the Heavens');
+        expect(home.first.provider, 'donghua');
+
+        final search = await service.searchDonghua('battle', page: 1);
+        expect(search, hasLength(1));
+        expect(search.single.animeId, 'btth');
+        expect(search.single.provider, 'donghua');
       },
     );
   });

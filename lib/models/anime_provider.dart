@@ -39,6 +39,7 @@ class AnimeProviderConfig {
   final String? genresPathTemplate;
   final String? genrePathTemplate;
   final bool selectable;
+  final bool downloadOnly;
   final bool ageRestricted;
   final String? unavailableReason;
 
@@ -57,6 +58,7 @@ class AnimeProviderConfig {
     this.genresPathTemplate,
     this.genrePathTemplate,
     this.selectable = true,
+    this.downloadOnly = false,
     this.ageRestricted = false,
     this.unavailableReason,
   });
@@ -67,7 +69,9 @@ class AnimeProviderConfig {
       (homePathTemplate?.contains('{page}') ?? false);
   bool get supportsSearch => searchPathTemplate != null;
   bool get supportsStreaming =>
-      detailPathTemplate != null && episodePathTemplate != null;
+      !downloadOnly &&
+      detailPathTemplate != null &&
+      episodePathTemplate != null;
   bool get supportsSchedule => schedulePathTemplate != null;
   bool get supportsGenres =>
       genresPathTemplate != null && genrePathTemplate != null;
@@ -280,10 +284,12 @@ abstract final class AnimeProviders {
       id: 'kusonime',
       name: 'Kusonime',
       shortName: 'KUSO',
-      description: 'Katalog download tanpa endpoint streaming episode.',
-      group: AnimeProviderGroup.unavailable,
-      selectable: false,
-      unavailableReason: 'Hanya menyediakan detail dan download.',
+      description: 'Unduhan batch anime. Tidak menyediakan streaming.',
+      group: AnimeProviderGroup.anime,
+      downloadOnly: true,
+      homePathTemplate: '/anime/kusonime/latest?page={page}',
+      searchPathTemplate: '/anime/kusonime/search/{query}?page={page}',
+      detailPathTemplate: '/anime/kusonime/detail/{id}',
     ),
     AnimeProviderConfig(
       id: 'nimegami',

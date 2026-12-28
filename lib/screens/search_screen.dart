@@ -1,18 +1,25 @@
 import 'dart:convert';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:background_downloader/background_downloader.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../models/anime_model.dart';
 import '../models/anime_provider.dart';
+import '../models/jikan_anime_info.dart';
 import '../services/anime_api_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
+import '../utils/image_helper.dart';
 import '../widgets/anime_video_card.dart';
+import '../widgets/jikan_info_modal.dart';
 import '../widgets/provider_picker_sheet.dart';
 import '../widgets/shimmer_loading.dart';
 import 'offline_player_screen.dart';
+import '../utils/download_file_type.dart';
+
+enum SearchTarget { streaming, jikanInfo }
 
 class SearchScreen extends StatefulWidget {
   final String initialProvider;
@@ -28,11 +35,39 @@ class _SearchScreenState extends State<SearchScreen> {
     'One Piece',
     'Solo Leveling',
     'Kimetsu no Yaiba',
+    'Demon Slayer',
     'Jujutsu Kaisen',
+    'Sousou no Frieren',
     'Bleach',
     'Naruto',
-    'Tomb Raider King',
+    'Dragon Ball',
+    'Attack on Titan',
+    'Shingeki no Kyojin',
+    'My Hero Academia',
+    'Boku no Hero Academia',
+    'Chainsaw Man',
+    'Spy x Family',
     'Re:Zero',
+    'Tensei Shitara Slime',
+    'Mushoku Tensei',
+    'DanDaDan',
+    'Blue Lock',
+    'Kaiju No. 8',
+    'Wind Breaker',
+    'Oshi no Ko',
+    'Shangri-La Frontier',
+    'Battle Through the Heavens',
+    'Renegade Immortal',
+    'Soul Land',
+    'Perfect World',
+    'Tomb Raider King',
+    'Hunter x Hunter',
+    'Black Clover',
+    'Dr. Stone',
+    'Vinland Saga',
+    'Overlord',
+    'The Eminence in Shadow',
+    'Kage no Jitsuryokusha',
   ];
 
   final _apiService = AnimeApiService();
@@ -41,13 +76,16 @@ class _SearchScreenState extends State<SearchScreen> {
   final _focusNode = FocusNode();
 
   late String _provider;
+  SearchTarget _searchTarget = SearchTarget.streaming;
   bool _isLoading = false;
   String? _errorMessage;
   List<AnimeItem> _results = [];
+  List<JikanAnimeInfo> _jikanResults = [];
   bool _hasSearched = false;
   String _draftQuery = '';
   String? _lastSuccessfulQuery;
   String? _lastSuccessfulProvider;
+  SearchTarget? _lastSuccessfulTarget;
   int _searchGeneration = 0;
   List<TaskRecord> _offlineRecords = const [];
 
@@ -104,7 +142,10 @@ class _SearchScreenState extends State<SearchScreen> {
   Future<void> _openOfflineRecord(TaskRecord record) async {
     final path = _apiService.downloadPublicPath(record.task);
     final metadata = _downloadMetadata(record.task);
-    if (path != null && path.startsWith('content://') && mounted) {
+    if (isPlayableDownload(record.task.filename, metadata) &&
+        path != null &&
+        path.startsWith('content://') &&
+        mounted) {
       await Navigator.push(
         context,
         MaterialPageRoute(
@@ -147,13 +188,15 @@ class _SearchScreenState extends State<SearchScreen> {
     if (!_isLoading &&
         _errorMessage == null &&
         _lastSuccessfulQuery?.toLowerCase() == clean.toLowerCase() &&
-        _lastSuccessfulProvider == _provider) {
+        _lastSuccessfulProvider == _provider &&
+        _lastSuccessfulTarget == _searchTarget) {
       _focusNode.unfocus();
       return;
     }
 
     final requestGeneration = ++_searchGeneration;
     final requestProvider = _provider;
+    final requestTarget = _searchTarget;
     _setControllerText(clean);
     _focusNode.unfocus();
 
@@ -170,21 +213,37 @@ class _SearchScreenState extends State<SearchScreen> {
       } catch (_) {
         // Kegagalan penyimpanan lokal tidak boleh menggagalkan pencarian API.
       }
-      final list = await _apiService.searchAnime(
-        clean,
-        provider: requestProvider,
-      );
-      if (!mounted || requestGeneration != _searchGeneration) return;
-      setState(() {
-        _results = list;
-        _isLoading = false;
-        _lastSuccessfulQuery = clean;
-        _lastSuccessfulProvider = requestProvider;
-      });
+      if (requestTarget == SearchTarget.jikanInfo) {
+        final list = await _apiService.searchJikanAnime(clean, limit: 20);
+        if (!mounted || requestGeneration != _searchGeneration) return;
+        setState(() {
+          _jikanResults = list;
+          _results = [];
+          _isLoading = false;
+          _lastSuccessfulQuery = clean;
+          _lastSuccessfulProvider = requestProvider;
+          _lastSuccessfulTarget = requestTarget;
+        });
+      } else {
+        final list = await _apiService.searchAnime(
+          clean,
+          provider: requestProvider,
+        );
+        if (!mounted || requestGeneration != _searchGeneration) return;
+        setState(() {
+          _results = list;
+          _jikanResults = [];
+          _isLoading = false;
+          _lastSuccessfulQuery = clean;
+          _lastSuccessfulProvider = requestProvider;
+          _lastSuccessfulTarget = requestTarget;
+        });
+      }
     } catch (error) {
       if (!mounted || requestGeneration != _searchGeneration) return;
       setState(() {
         _results = [];
+        _jikanResults = [];
         _isLoading = false;
         _errorMessage = AnimeApiService.readableError(error);
       });
@@ -204,7 +263,8 @@ class _SearchScreenState extends State<SearchScreen> {
     final matchesVisibleResult =
         _hasSearched &&
         _lastSuccessfulQuery?.toLowerCase() == clean.toLowerCase() &&
-        _lastSuccessfulProvider == _provider;
+        _lastSuccessfulProvider == _provider &&
+        _lastSuccessfulTarget == _searchTarget;
 
     setState(() {
       _draftQuery = value;
@@ -214,6 +274,7 @@ class _SearchScreenState extends State<SearchScreen> {
         _isLoading = false;
         _errorMessage = null;
         _results = [];
+        _jikanResults = [];
       }
     });
   }
@@ -227,8 +288,10 @@ class _SearchScreenState extends State<SearchScreen> {
       _isLoading = false;
       _errorMessage = null;
       _results = [];
+      _jikanResults = [];
       _lastSuccessfulQuery = null;
       _lastSuccessfulProvider = null;
+      _lastSuccessfulTarget = null;
     });
     _focusNode.requestFocus();
   }
@@ -246,6 +309,7 @@ class _SearchScreenState extends State<SearchScreen> {
       _results = [];
       _lastSuccessfulQuery = null;
       _lastSuccessfulProvider = null;
+      _lastSuccessfulTarget = null;
     });
     if (shouldRepeatSearch) {
       await _performSearch(_controller.text);
@@ -260,20 +324,109 @@ class _SearchScreenState extends State<SearchScreen> {
     if (selected != null) await _changeProvider(selected);
   }
 
-  List<String> _localSuggestions(List<String> history) {
+  List<String> _localSuggestions(
+    List<String> history, {
+    List<AnimeItem> localItems = const [],
+  }) {
     final clean = _draftQuery.trim().toLowerCase();
     if (clean.isEmpty) return [];
 
+    final tokens = clean
+        .split(RegExp(r'\s+'))
+        .where((token) => token.isNotEmpty)
+        .toList();
+    final offlineTitles = _offlineMatches
+        .map(
+          (record) =>
+              _downloadMetadata(record.task)['title']?.toString().trim() ?? '',
+        )
+        .where((title) => title.isNotEmpty);
+
     final seen = <String>{};
-    final suggestions = <String>[];
-    for (final candidate in [...history, ..._popularKeywords]) {
-      final normalized = candidate.toLowerCase();
-      if (normalized.contains(clean) && seen.add(normalized)) {
-        suggestions.add(candidate);
+    final scored = <({String text, int score})>[];
+    final pool = <String>[
+      ...history,
+      ...localItems.map((item) => item.title.trim()),
+      ...offlineTitles,
+      ..._popularKeywords,
+    ];
+
+    for (final candidate in pool) {
+      final trimmed = candidate.trim();
+      if (trimmed.isEmpty) continue;
+      final normalized = trimmed.toLowerCase();
+      if (!seen.add(normalized)) continue;
+
+      int score = 0;
+      if (normalized == clean) {
+        score = 100;
+      } else if (normalized.startsWith(clean)) {
+        score = 80;
+      } else if (normalized.contains(' $clean')) {
+        score = 65;
+      } else if (normalized.contains(clean)) {
+        score = 50;
+      } else if (tokens.length > 1 &&
+          tokens.every((token) => normalized.contains(token))) {
+        score = 35;
       }
-      if (suggestions.length == 8) break;
+
+      if (score > 0) {
+        if (history.any((item) => item.toLowerCase() == normalized)) {
+          score += 5;
+        }
+        scored.add((text: trimmed, score: score));
+      }
     }
-    return suggestions;
+
+    scored.sort((a, b) {
+      final byScore = b.score.compareTo(a.score);
+      if (byScore != 0) return byScore;
+      return a.text.length.compareTo(b.text.length);
+    });
+    return scored.take(10).map((entry) => entry.text).toList();
+  }
+
+  Widget _buildHighlightedSuggestion(String text, String query) {
+    final clean = query.trim();
+    if (clean.isEmpty) {
+      return Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(color: AppTheme.ytTextPrimary, fontSize: 14),
+      );
+    }
+    final lowerText = text.toLowerCase();
+    final lowerQuery = clean.toLowerCase();
+    final index = lowerText.indexOf(lowerQuery);
+    if (index < 0) {
+      return Text(
+        text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(color: AppTheme.ytTextPrimary, fontSize: 14),
+      );
+    }
+    return RichText(
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      text: TextSpan(
+        style: const TextStyle(color: AppTheme.ytTextSecondary, fontSize: 14),
+        children: [
+          if (index > 0) TextSpan(text: text.substring(0, index)),
+          TextSpan(
+            text: text.substring(index, index + clean.length),
+            style: const TextStyle(
+              color: AppTheme.ytTextPrimary,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          if (index + clean.length < text.length)
+            TextSpan(text: text.substring(index + clean.length)),
+        ],
+      ),
+    );
   }
 
   Future<void> _confirmClearHistory() async {
@@ -331,7 +484,9 @@ class _SearchScreenState extends State<SearchScreen> {
             textInputAction: TextInputAction.search,
             style: const TextStyle(color: AppTheme.ytTextPrimary, fontSize: 14),
             decoration: InputDecoration(
-              hintText: 'Cari di ${AnimeProviders.byId(_provider).name}...',
+              hintText: _searchTarget == SearchTarget.jikanInfo
+                  ? 'Cari info anime di MyAnimeList...'
+                  : 'Cari di ${AnimeProviders.byId(_provider).name}...',
               hintStyle: const TextStyle(
                 color: AppTheme.ytTextTertiary,
                 fontSize: 13,
@@ -376,15 +531,183 @@ class _SearchScreenState extends State<SearchScreen> {
       ),
       body: Column(
         children: [
-          _ProviderSelector(
-            selectedProvider: _provider,
-            enabled: !_isLoading,
-            onTap: _openProviderPicker,
+          // Mode switch: Streaming vs Info Anime MAL
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    selected: _searchTarget == SearchTarget.streaming,
+                    button: true,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () {
+                        if (_searchTarget != SearchTarget.streaming) {
+                          setState(() {
+                            _searchTarget = SearchTarget.streaming;
+                            _hasSearched = false;
+                            _errorMessage = null;
+                          });
+                          if (_controller.text.trim().length >= 2) {
+                            _performSearch(_controller.text);
+                          }
+                        }
+                      },
+                      child: AnimatedContainer(
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 160),
+                        constraints: const BoxConstraints(minHeight: 48),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _searchTarget == SearchTarget.streaming
+                              ? AppTheme.ytRed.withValues(alpha: 0.16)
+                              : AppTheme.ytSurface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: _searchTarget == SearchTarget.streaming
+                                ? AppTheme.ytRed
+                                : AppTheme.ytBorder,
+                            width: _searchTarget == SearchTarget.streaming
+                                ? 1.1
+                                : 0.7,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.play_circle_filled_rounded,
+                              size: 16,
+                              color: _searchTarget == SearchTarget.streaming
+                                  ? AppTheme.ytRed
+                                  : AppTheme.ytTextTertiary,
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                'Streaming (${AnimeProviders.byId(_provider).name})',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: _searchTarget == SearchTarget.streaming
+                                      ? AppTheme.ytTextPrimary
+                                      : AppTheme.ytTextSecondary,
+                                  fontSize: 11,
+                                  fontWeight:
+                                      _searchTarget == SearchTarget.streaming
+                                      ? FontWeight.w800
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Semantics(
+                    selected: _searchTarget == SearchTarget.jikanInfo,
+                    button: true,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () {
+                        if (_searchTarget != SearchTarget.jikanInfo) {
+                          setState(() {
+                            _searchTarget = SearchTarget.jikanInfo;
+                            _hasSearched = false;
+                            _errorMessage = null;
+                          });
+                          if (_controller.text.trim().length >= 2) {
+                            _performSearch(_controller.text);
+                          }
+                        }
+                      },
+                      child: AnimatedContainer(
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : const Duration(milliseconds: 160),
+                        constraints: const BoxConstraints(minHeight: 48),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _searchTarget == SearchTarget.jikanInfo
+                              ? AppTheme.brandPurple.withValues(alpha: 0.18)
+                              : AppTheme.ytSurface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: _searchTarget == SearchTarget.jikanInfo
+                                ? AppTheme.brandPurple
+                                : AppTheme.ytBorder,
+                            width: _searchTarget == SearchTarget.jikanInfo
+                                ? 1.1
+                                : 0.7,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.menu_book_rounded,
+                              size: 16,
+                              color: _searchTarget == SearchTarget.jikanInfo
+                                  ? AppTheme.brandPurple
+                                  : AppTheme.ytTextTertiary,
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                'Info Anime (MAL)',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: _searchTarget == SearchTarget.jikanInfo
+                                      ? AppTheme.ytTextPrimary
+                                      : AppTheme.ytTextSecondary,
+                                  fontSize: 11,
+                                  fontWeight:
+                                      _searchTarget == SearchTarget.jikanInfo
+                                      ? FontWeight.w800
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
+          if (_searchTarget == SearchTarget.streaming)
+            _ProviderSelector(
+              selectedProvider: _provider,
+              enabled: !_isLoading,
+              onTap: _openProviderPicker,
+            ),
           Expanded(child: _buildContent(history)),
         ],
       ),
     );
+  }
+
+  void _watchFromJikan(String title) {
+    setState(() {
+      _searchTarget = SearchTarget.streaming;
+      _controller.text = title;
+    });
+    _performSearch(title);
   }
 
   Widget _buildContent(List<String> history) {
@@ -423,7 +746,7 @@ class _SearchScreenState extends State<SearchScreen> {
               ...localItems.take(8).map((item) => AnimeVideoCard(item: item)),
             ],
             if (offlineMatches.isNotEmpty) ...[
-              const _SectionTitle(title: 'Video offline • tanpa API'),
+              const _SectionTitle(title: 'File offline • tanpa API'),
               ...offlineMatches.take(8).map(_offlineTile),
             ],
           ],
@@ -440,6 +763,36 @@ class _SearchScreenState extends State<SearchScreen> {
     }
 
     if (_hasSearched) {
+      if (_searchTarget == SearchTarget.jikanInfo) {
+        if (_jikanResults.isEmpty) {
+          return _SearchMessage(
+            icon: Icons.menu_book_outlined,
+            title: 'Info anime tidak ditemukan',
+            message:
+                'Anime "${_controller.text}" tidak ditemukan di database MyAnimeList. Coba kata kunci atau judul bahasa Inggris.',
+          );
+        }
+        return ListView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.only(bottom: 16),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+              child: Text(
+                '${_jikanResults.length} hasil informasi dari MyAnimeList untuk "${_lastSuccessfulQuery ?? _controller.text}"',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: AppTheme.ytTextSecondary,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+            ..._jikanResults.map(_buildJikanResultCard),
+          ],
+        );
+      }
+
       final localItems = _storage.searchLocalAnime(_draftQuery);
       final offlineMatches = _offlineMatches;
       if (_results.isEmpty && localItems.isEmpty && offlineMatches.isEmpty) {
@@ -447,7 +800,16 @@ class _SearchScreenState extends State<SearchScreen> {
           icon: Icons.movie_filter_outlined,
           title: 'Tidak ada hasil',
           message:
-              'Anime "${_controller.text}" tidak ditemukan di ${AnimeProviders.byId(_provider).name}. Coba ejaan lain atau pilih sumber berbeda.',
+              'Anime "${_controller.text}" tidak ditemukan di ${AnimeProviders.byId(_provider).name}. Coba cari info di MyAnimeList atau pilih sumber lain.',
+          actionLabel: 'Cari Info di MyAnimeList',
+          onAction: () {
+            setState(() {
+              _searchTarget = SearchTarget.jikanInfo;
+              _hasSearched = false;
+              _errorMessage = null;
+            });
+            _performSearch(_controller.text);
+          },
         );
       }
       return ListView(
@@ -460,7 +822,7 @@ class _SearchScreenState extends State<SearchScreen> {
             const Divider(height: 24),
           ],
           if (offlineMatches.isNotEmpty) ...[
-            const _SectionTitle(title: 'Video offline • tanpa API'),
+            const _SectionTitle(title: 'File offline • tanpa API'),
             ...offlineMatches.take(6).map(_offlineTile),
             const Divider(height: 24),
           ],
@@ -491,63 +853,148 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Widget _buildSuggestions(List<String> history) {
-    final suggestions = _localSuggestions(history);
+    final cleanQuery = _draftQuery.trim();
     final localItems = _storage.searchLocalAnime(_draftQuery);
+    final suggestions = _localSuggestions(history, localItems: localItems);
     final offlineMatches = _offlineMatches;
+    final providerName = AnimeProviders.byId(_provider).name;
     return ListView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.only(top: 8, bottom: 24),
       children: [
-        if (_draftQuery.trim().length < 2)
+        if (cleanQuery.length < 2)
           const Padding(
             padding: EdgeInsets.fromLTRB(16, 8, 16, 12),
             child: Text(
-              'Ketik minimal 2 karakter. Saran di bawah berasal dari perangkat dan tidak memakai request API.',
+              'Ketik minimal 2 karakter. Saran terkait di bawah langsung tampil tanpa memakai request API.',
               style: TextStyle(color: AppTheme.ytTextSecondary, fontSize: 12),
             ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
+            child: Container(
+              decoration: BoxDecoration(
+                color: AppTheme.ytSurfaceElevated,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: AppTheme.ytBorder.withValues(alpha: 0.8),
+                  width: 0.7,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      borderRadius: const BorderRadius.horizontal(
+                        left: Radius.circular(14),
+                      ),
+                      onTap: () => _performSearch(cleanQuery),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.search_rounded,
+                              color: AppTheme.ytRed,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                _searchTarget == SearchTarget.jikanInfo
+                                    ? 'Cari "$cleanQuery" di MyAnimeList'
+                                    : 'Cari "$cleanQuery" di $providerName',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: AppTheme.ytTextPrimary,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (_searchTarget == SearchTarget.streaming)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppTheme.brandPurple,
+                          minimumSize: const Size(48, 40),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _searchTarget = SearchTarget.jikanInfo;
+                          });
+                          _performSearch(cleanQuery);
+                        },
+                        child: const Text(
+                          'Info MAL',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
+        if (suggestions.isNotEmpty) ...[
+          const _SectionTitle(title: 'Pencarian terkait'),
+          ...suggestions.map(
+            (query) => ListTile(
+              leading: Icon(
+                history.any((item) => item.toLowerCase() == query.toLowerCase())
+                    ? Icons.history_rounded
+                    : Icons.search_rounded,
+                color: AppTheme.ytTextSecondary,
+                size: 20,
+              ),
+              title: _buildHighlightedSuggestion(query, cleanQuery),
+              trailing: IconButton(
+                tooltip: 'Gunakan kata kunci',
+                icon: const Icon(
+                  Icons.north_west_rounded,
+                  color: AppTheme.ytTextTertiary,
+                  size: 16,
+                ),
+                onPressed: () {
+                  _setControllerText(query);
+                  _onQueryChanged(query);
+                },
+              ),
+              onTap: () => _performSearch(query),
+            ),
+          ),
+          if (localItems.isNotEmpty || offlineMatches.isNotEmpty)
+            const Divider(height: 20),
+        ],
         if (localItems.isNotEmpty) ...[
           const _SectionTitle(title: 'Dari perangkat ini • tanpa API'),
           ...localItems.take(6).map((item) => AnimeVideoCard(item: item)),
           const Divider(height: 24),
         ],
         if (offlineMatches.isNotEmpty) ...[
-          const _SectionTitle(title: 'Video offline • tanpa API'),
+          const _SectionTitle(title: 'File offline • tanpa API'),
           ...offlineMatches.take(6).map(_offlineTile),
-          const Divider(height: 24),
         ],
-        if (suggestions.isNotEmpty) ...[
-          const _SectionTitle(title: 'Saran lokal'),
-          ...suggestions.map(
-            (query) => ListTile(
-              leading: Icon(
-                history.any((item) => item.toLowerCase() == query.toLowerCase())
-                    ? Icons.history
-                    : Icons.search,
-                color: AppTheme.ytTextSecondary,
-                size: 20,
-              ),
-              title: Text(
-                query,
-                style: const TextStyle(
-                  color: AppTheme.ytTextPrimary,
-                  fontSize: 14,
-                ),
-              ),
-              trailing: const Icon(
-                Icons.north_west,
-                color: AppTheme.ytTextTertiary,
-                size: 16,
-              ),
-              onTap: () => _performSearch(query),
-            ),
-          ),
-        ] else if (localItems.isEmpty && offlineMatches.isEmpty)
+        if (suggestions.isEmpty && localItems.isEmpty && offlineMatches.isEmpty)
           const _SearchMessage(
             icon: Icons.manage_search,
-            title: 'Tekan tombol cari',
+            title: 'Siap mencari',
             message:
-                'Tidak ada saran lokal yang cocok. Pencarian API hanya dilakukan setelah kamu menekan cari.',
+                'Belum ada saran lokal yang cocok. Tekan kartu di atas atau tombol cari untuk mencari via API.',
           ),
       ],
     );
@@ -565,8 +1012,204 @@ class _SearchScreenState extends State<SearchScreen> {
       subtitle: Text(
         '${metadata['quality'] ?? 'Video'} • ${metadata['provider'] ?? 'AnimeTube'}',
       ),
-      trailing: const Icon(Icons.play_circle_outline_rounded),
+      trailing: Icon(
+        isPlayableDownload(record.task.filename, metadata)
+            ? Icons.play_circle_outline_rounded
+            : Icons.open_in_new,
+      ),
       onTap: () => _openOfflineRecord(record),
+    );
+  }
+
+  Widget _buildJikanResultCard(JikanAnimeInfo item) {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppTheme.ytSurface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.ytBorder, width: 0.7),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => JikanInfoSheet.show(
+            context,
+            animeInfo: item,
+            activeProvider: _provider,
+            onWatchOnProvider: _watchFromJikan,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: CachedNetworkImage(
+                    memCacheWidth: ImageHelper.decodeWidth(context, 75),
+                    imageUrl: ImageHelper.getProxiedUrl(item.imageUrl),
+                    width: 75,
+                    height: 108,
+                    fit: BoxFit.cover,
+                    errorWidget: (_, _, _) => Container(
+                      width: 75,
+                      height: 108,
+                      color: AppTheme.ytSurfaceElevated,
+                      child: const Icon(Icons.movie_outlined, size: 28),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          if (item.score != null) ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppTheme.brandGold.withValues(
+                                  alpha: 0.15,
+                                ),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: AppTheme.brandGold.withValues(
+                                    alpha: 0.35,
+                                  ),
+                                  width: 0.5,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.star_rounded,
+                                    size: 12,
+                                    color: AppTheme.brandGold,
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    '${item.score}',
+                                    style: const TextStyle(
+                                      color: AppTheme.brandGold,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.ytSurfaceElevated,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              '${item.type ?? 'TV'}${item.episodes != null ? ' • ${item.episodes} Ep' : ''}',
+                              style: const TextStyle(
+                                color: AppTheme.ytTextSecondary,
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          if (item.year != null) ...[
+                            const SizedBox(width: 6),
+                            Text(
+                              '${item.year}',
+                              style: const TextStyle(
+                                color: AppTheme.ytTextTertiary,
+                                fontSize: 10,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        item.displayTitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppTheme.ytTextPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          height: 1.2,
+                        ),
+                      ),
+                      if (item.titleJapanese != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          item.titleJapanese!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: AppTheme.ytTextTertiary,
+                            fontSize: 10,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: InkWell(
+                          onTap: () => _watchFromJikan(item.displayTitle),
+                          borderRadius: BorderRadius.circular(8),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.ytRed.withValues(alpha: 0.15),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: AppTheme.ytRed.withValues(alpha: 0.5),
+                                width: 0.7,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.play_arrow_rounded,
+                                  size: 14,
+                                  color: AppTheme.ytRed,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'Cari Streaming (${AnimeProviders.byId(_provider).name})',
+                                  style: const TextStyle(
+                                    color: AppTheme.ytRed,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 

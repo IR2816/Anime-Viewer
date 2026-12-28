@@ -16,7 +16,10 @@ class YtFilterChips extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 58,
+      height:
+          64 +
+          (MediaQuery.textScalerOf(context).scale(12) - 12).clamp(0.0, 36.0) *
+              1.5,
       decoration: BoxDecoration(
         color: AppTheme.ytBackground,
         border: Border(
@@ -26,7 +29,7 @@ class YtFilterChips extends StatelessWidget {
           ),
         ),
       ),
-      padding: const EdgeInsets.symmetric(vertical: 10),
+      padding: const EdgeInsets.symmetric(vertical: 8),
       child: ListView.builder(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -38,35 +41,41 @@ class YtFilterChips extends StatelessWidget {
 
           return Container(
             margin: const EdgeInsets.only(right: 8),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: () => onSelected(cat),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? AppTheme.ytTextPrimary
-                      : AppTheme.ytChipBackground,
-                  borderRadius: BorderRadius.circular(12),
-                  border: isSelected
-                      ? null
-                      : Border.all(color: AppTheme.ytBorder, width: 0.7),
-                ),
-                child: Center(
-                  child: Text(
-                    cat,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: isSelected
-                          ? FontWeight.bold
-                          : FontWeight.w500,
-                      color: isSelected
-                          ? AppTheme.ytChipSelectedText
-                          : AppTheme.ytTextPrimary,
+            child: Semantics(
+              selected: isSelected,
+              button: true,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => onSelected(cat),
+                child: AnimatedContainer(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 160),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? AppTheme.ytTextPrimary
+                        : AppTheme.ytChipBackground,
+                    borderRadius: BorderRadius.circular(12),
+                    border: isSelected
+                        ? null
+                        : Border.all(color: AppTheme.ytBorder, width: 0.7),
+                  ),
+                  child: Center(
+                    child: Text(
+                      cat,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: isSelected
+                            ? FontWeight.bold
+                            : FontWeight.w500,
+                        color: isSelected
+                            ? AppTheme.ytChipSelectedText
+                            : AppTheme.ytTextPrimary,
+                      ),
                     ),
                   ),
                 ),

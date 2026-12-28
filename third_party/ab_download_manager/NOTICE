@@ -1,0 +1,18 @@
+AB Download Manager
+Upstream: https://github.com/amir1376/ab-download-manager
+Authors: amir1376 and contributors
+License: Apache License 2.0 (see LICENSE)
+
+Imported from the user-supplied ab-download-manager-master source snapshot.
+No upstream commit ID was supplied; do not infer one from the folder name.
+Includes downloader/core common Kotlin sources and a subset of shared/utils.
+AnimeTube does not claim upstream endorsement.
+
+AnimeTube adaptations:
+- Android-only Gradle library, not the upstream desktop application or UI.
+- SparseFile.kt uses the Android implementation instead of expect/actual.
+- FilenameDecoder.kt uses substring parsing for older Android Java compatibility.
+- Local PathValidator and Platform adapters live in android/ab_downloader.
+- Native foreground-service/Flutter bridge, queue and metadata are AnimeTube code.
+- HTTP core uses one connection per job with dynamic splitting disabled.
+- Apache license text is shipped in app assets and displayed in the credit screen.

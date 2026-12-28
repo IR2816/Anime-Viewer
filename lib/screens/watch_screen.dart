@@ -16,6 +16,8 @@ import 'anime_detail_screen.dart';
 import 'downloads_screen.dart';
 import 'in_app_browser_screen.dart';
 import '../utils/image_helper.dart';
+import '../widgets/genre_links.dart';
+import '../widgets/jikan_info_modal.dart';
 
 class WatchScreen extends StatefulWidget {
   final String episodeSlug;
@@ -645,6 +647,149 @@ class _WatchScreenState extends State<WatchScreen> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _openJikanInfo() async {
+    final title = _animeDetail?.title ?? widget.animeTitle;
+    try {
+      final info = await _apiService.findJikanInfoByTitle(title);
+      if (!mounted) return;
+      if (info != null) {
+        await JikanInfoSheet.show(
+          context,
+          animeInfo: info,
+          activeProvider: widget.provider,
+        );
+      } else {
+        await JikanSearchDialog.show(
+          context,
+          initialQuery: title,
+          onSelected: (selected) {
+            if (!mounted) return;
+            JikanInfoSheet.show(
+              context,
+              animeInfo: selected,
+              activeProvider: widget.provider,
+            );
+          },
+        );
+      }
+    } catch (_) {
+      if (!mounted) return;
+      await JikanSearchDialog.show(
+        context,
+        initialQuery: title,
+        onSelected: (selected) {
+          if (!mounted) return;
+          JikanInfoSheet.show(
+            context,
+            animeInfo: selected,
+            activeProvider: widget.provider,
+          );
+        },
+      );
+    }
+  }
+
+  Future<void> _showPlayerTools() async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ListTile(
+                title: Text(
+                  'Atur pengalaman nonton',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 20),
+                ),
+                subtitle: Text('Kontrol tambahan untuk episode ini'),
+              ),
+              for (final option in [
+                ('share', Icons.share_outlined, 'Bagikan episode'),
+                ('bookmark', Icons.bookmark_add_outlined, 'Tandai waktu'),
+                (
+                  'subtitle',
+                  Icons.subtitles_outlined,
+                  _localSubtitles.isEmpty ? 'Impor subtitle' : 'Ganti subtitle',
+                ),
+                ('sleep', Icons.bedtime_outlined, _sleepTimerLabel),
+                (
+                  'skip',
+                  Icons.content_cut_rounded,
+                  'Atur skip opening, recap, ending',
+                ),
+                (
+                  'queue',
+                  Icons.queue_play_next_rounded,
+                  _storage.isInPlaybackQueue(
+                        widget.episodeSlug,
+                        provider: widget.provider,
+                      )
+                      ? 'Hapus dari antrean'
+                      : 'Putar berikutnya',
+                ),
+                ('pip', Icons.picture_in_picture_alt, 'Picture-in-Picture'),
+              ])
+                ListTile(
+                  leading: Icon(option.$2),
+                  title: Text(option.$3),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => Navigator.pop(context, option.$1),
+                ),
+              const SizedBox(height: 12),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case 'share':
+        await _copyToClipboard(_shareText, 'Info episode disalin');
+        break;
+      case 'bookmark':
+        await _addPlaybackBookmark();
+        break;
+      case 'subtitle':
+        await _importLocalSubtitle();
+        break;
+      case 'sleep':
+        await _showSleepTimerSheet();
+        break;
+      case 'skip':
+        await _showSkipMarkerSheet();
+        break;
+      case 'queue':
+        await _storage.togglePlaybackQueue(
+          AnimeItem(
+            title: _animeDetail?.title ?? widget.animeTitle,
+            poster: widget.poster,
+            animeId: _seriesId,
+            directEpisodeId: widget.episodeSlug,
+            provider: widget.provider,
+          ),
+        );
+        break;
+      case 'pip':
+        final entered =
+            _storage.getPictureInPictureEnabled() &&
+            await _pictureInPicture.enterNow();
+        if (!entered && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Aktifkan Picture-in-Picture di Setelan dan izinkan pada perangkat.',
+              ),
+            ),
+          );
+        }
+        break;
+    }
+    if (mounted) setState(() {});
+  }
+
   Future<void> _importLocalSubtitle() async {
     final url = _currentStreamUrl;
     if (url == null || !ImageHelper.isDirectStreamUrl(url)) {
@@ -961,6 +1106,7 @@ class _WatchScreenState extends State<WatchScreen> with WidgetsBindingObserver {
       }
 
       final enqueued = await _apiService.enqueueMediaDownload(
+        poster: widget.poster,
         url: downloadUrl,
         title: title,
         quality: quality,
@@ -1076,6 +1222,7 @@ class _WatchScreenState extends State<WatchScreen> with WidgetsBindingObserver {
       context,
       MaterialPageRoute(
         builder: (_) => InAppBrowserScreen(
+          poster: widget.poster,
           url: url,
           title: animeTitle,
           quality: quality,
@@ -1519,20 +1666,19 @@ class _WatchScreenState extends State<WatchScreen> with WidgetsBindingObserver {
                                 'DISUKAI',
                                 AppTheme.brandPurple,
                               ),
-                            for (final genre in {
-                              ...?_animeDetail?.genres,
-                              ...?_streamData?.genres,
-                            }.take(3))
-                              _buildMetaBadge(
-                                Icons.tag_rounded,
-                                genre,
-                                AppTheme.brandCyan,
-                              ),
                           ],
                         ),
                         const SizedBox(height: 12),
 
                         // Episode Title
+                        GenreLinks(
+                          genres: [
+                            ...?_animeDetail?.genres,
+                            ...?_streamData?.genres,
+                          ],
+                          provider: widget.provider,
+                          onNavigate: () => setState(() => _pauseSignal++),
+                        ),
                         Text(
                           _streamData?.title ?? widget.animeTitle,
                           style: const TextStyle(
@@ -1557,274 +1703,70 @@ class _WatchScreenState extends State<WatchScreen> with WidgetsBindingObserver {
                         ),
                         const SizedBox(height: 12),
 
-                        // YouTube Action Buttons (Horizontal Scrolling Pills)
-                        SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: [
-                              // Like / Dislike Pill
-                              Container(
-                                decoration: BoxDecoration(
-                                  color: isLiked
-                                      ? AppTheme.ytRed.withValues(alpha: 0.16)
-                                      : AppTheme.ytChipBackground,
-                                  borderRadius: BorderRadius.circular(18),
-                                  border: Border.all(
-                                    color: isLiked
-                                        ? AppTheme.ytRed
-                                        : Colors.transparent,
-                                    width: 0.7,
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            _buildActionPill(
+                              icon: isLiked
+                                  ? Icons.favorite_rounded
+                                  : Icons.favorite_border_rounded,
+                              label: isLiked ? 'Disukai' : 'Suka',
+                              isActive: isLiked,
+                              onTap: () async {
+                                await _storage.toggleLike(
+                                  widget.episodeSlug,
+                                  provider: widget.provider,
+                                  item: AnimeItem(
+                                    title:
+                                        _streamData?.title ?? widget.animeTitle,
+                                    poster: widget.poster,
+                                    animeId: _seriesId,
+                                    directEpisodeId: widget.episodeSlug,
+                                    provider: widget.provider,
                                   ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    InkWell(
-                                      borderRadius:
-                                          const BorderRadius.horizontal(
-                                            left: Radius.circular(18),
-                                          ),
-                                      onTap: () async {
-                                        final isNowLiked = await _storage
-                                            .toggleLike(
-                                              widget.episodeSlug,
-                                              provider: widget.provider,
-                                              item: AnimeItem(
-                                                title:
-                                                    _streamData?.title ??
-                                                    widget.animeTitle,
-                                                poster: widget.poster,
-                                                animeId: _seriesId,
-                                                directEpisodeId:
-                                                    widget.episodeSlug,
-                                                provider: widget.provider,
-                                              ),
-                                            );
-                                        if (!context.mounted) return;
-                                        setState(() {});
-                                        ScaffoldMessenger.of(
-                                          context,
-                                        ).showSnackBar(
-                                          SnackBar(
-                                            content: Text(
-                                              isNowLiked
-                                                  ? 'Episode ditambahkan ke daftar disukai'
-                                                  : 'Episode dihapus dari daftar disukai',
-                                            ),
-                                          ),
-                                        );
-                                      },
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 12,
-                                          vertical: 8,
-                                        ),
-                                        child: Row(
-                                          children: [
-                                            Icon(
-                                              isLiked
-                                                  ? Icons.thumb_up
-                                                  : Icons.thumb_up_outlined,
-                                              size: 16,
-                                              color: isLiked
-                                                  ? AppTheme.ytRed
-                                                  : AppTheme.ytTextPrimary,
-                                            ),
-                                            const SizedBox(width: 6),
-                                            Text(
-                                              isLiked ? 'Disukai' : 'Suka',
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w600,
-                                                color: isLiked
-                                                    ? AppTheme.ytRed
-                                                    : AppTheme.ytTextPrimary,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-
-                              // Share Pill
-                              _buildActionPill(
-                                icon: Icons.share_outlined,
-                                label: 'Bagikan',
-                                onTap: () => _copyToClipboard(
-                                  _shareText,
-                                  'Info episode disalin ke clipboard',
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-
-                              // Download Pill
-                              _buildActionPill(
-                                icon: Icons.download_outlined,
-                                label: 'Unduh',
-                                onTap: _showDownloadDialog,
-                              ),
-                              const SizedBox(width: 8),
-
-                              _buildActionPill(
-                                icon: Icons.bookmark_add_outlined,
-                                label: 'Tandai Waktu',
-                                onTap: _addPlaybackBookmark,
-                              ),
-                              const SizedBox(width: 8),
-
-                              _buildActionPill(
-                                icon: _localSubtitles.isEmpty
-                                    ? Icons.subtitles_outlined
-                                    : Icons.subtitles_rounded,
-                                label: _localSubtitles.isEmpty
-                                    ? 'Subtitle'
-                                    : 'Subtitle Aktif',
-                                isActive: _localSubtitles.isNotEmpty,
-                                onTap: _importLocalSubtitle,
-                              ),
-                              const SizedBox(width: 8),
-
-                              _buildActionPill(
-                                icon: Icons.picture_in_picture_alt_rounded,
-                                label: 'Mini Player',
-                                isActive: _storage.getPictureInPictureEnabled(),
-                                onTap: () async {
-                                  final messenger = ScaffoldMessenger.of(
-                                    context,
-                                  );
-                                  if (!_storage.getPictureInPictureEnabled()) {
-                                    messenger.showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'Aktifkan Picture-in-Picture dari tab Anda.',
-                                        ),
-                                      ),
-                                    );
-                                    return;
-                                  }
-                                  final entered = await _pictureInPicture
-                                      .enterNow();
-                                  if (!entered && context.mounted) {
-                                    messenger.showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'Perangkat belum mengizinkan mode Picture-in-Picture.',
-                                        ),
-                                      ),
-                                    );
-                                  }
-                                },
-                              ),
-                              const SizedBox(width: 8),
-
-                              _buildActionPill(
-                                icon: Icons.content_cut_rounded,
-                                label: 'Skip OP/Recap/ED',
-                                isActive: playbackMarkers.isNotEmpty,
-                                onTap: _showSkipMarkerSheet,
-                              ),
-                              const SizedBox(width: 8),
-
-                              _buildActionPill(
-                                icon: _sleepTimer != null || _sleepAfterEpisode
-                                    ? Icons.bedtime_rounded
-                                    : Icons.bedtime_outlined,
-                                label: _sleepTimerLabel,
-                                isActive:
-                                    _sleepTimer != null || _sleepAfterEpisode,
-                                onTap: _showSleepTimerSheet,
-                              ),
-                              const SizedBox(width: 8),
-
-                              // Watchlist Pill
-                              _buildActionPill(
-                                icon: isInWatchLater
-                                    ? Icons.playlist_add_check
-                                    : Icons.playlist_add,
-                                label: isInWatchLater ? 'Tersimpan' : 'Simpan',
-                                isActive: isInWatchLater,
-                                onTap: () async {
-                                  final item = AnimeItem(
+                                );
+                                if (mounted) setState(() {});
+                              },
+                            ),
+                            _buildActionPill(
+                              icon: isInWatchLater
+                                  ? Icons.bookmark_rounded
+                                  : Icons.bookmark_border_rounded,
+                              label: isInWatchLater ? 'Tersimpan' : 'Simpan',
+                              isActive: isInWatchLater,
+                              onTap: () async {
+                                await _storage.toggleWatchLater(
+                                  AnimeItem(
                                     title:
                                         _animeDetail?.title ??
                                         widget.animeTitle,
                                     poster: widget.poster,
                                     animeId: _seriesId,
                                     provider: widget.provider,
-                                  );
-                                  final messenger = ScaffoldMessenger.of(
-                                    context,
-                                  );
-                                  final isNowSaved = await _storage
-                                      .toggleWatchLater(item);
-                                  if (!context.mounted) return;
-                                  setState(() {});
-                                  messenger.showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        isNowSaved
-                                            ? 'Ditambahkan ke Tonton Nanti'
-                                            : 'Dihapus dari Tonton Nanti',
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                              const SizedBox(width: 8),
-
-                              _buildActionPill(
-                                icon:
-                                    _storage.isInPlaybackQueue(
-                                      widget.episodeSlug,
-                                      provider: widget.provider,
-                                    )
-                                    ? Icons.playlist_add_check_rounded
-                                    : Icons.queue_play_next_rounded,
-                                label:
-                                    _storage.isInPlaybackQueue(
-                                      widget.episodeSlug,
-                                      provider: widget.provider,
-                                    )
-                                    ? 'Di Antrean'
-                                    : 'Antrekan',
-                                isActive: _storage.isInPlaybackQueue(
-                                  widget.episodeSlug,
-                                  provider: widget.provider,
-                                ),
-                                onTap: () async {
-                                  final added = await _storage
-                                      .togglePlaybackQueue(
-                                        AnimeItem(
-                                          title:
-                                              _animeDetail?.title ??
-                                              widget.animeTitle,
-                                          poster: widget.poster,
-                                          animeId: _seriesId,
-                                          directEpisodeId: widget.episodeSlug,
-                                          provider: widget.provider,
-                                        ),
-                                      );
-                                  if (!context.mounted) return;
-                                  setState(() {});
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        added
-                                            ? 'Episode ditambahkan ke antrean Putar Berikutnya'
-                                            : 'Episode dihapus dari antrean',
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                            ],
-                          ),
+                                  ),
+                                );
+                                if (mounted) setState(() {});
+                              },
+                            ),
+                            _buildActionPill(
+                              icon: Icons.download_outlined,
+                              label: 'Unduh',
+                              onTap: _showDownloadDialog,
+                            ),
+                            _buildActionPill(
+                              icon: Icons.menu_book_rounded,
+                              label: 'Info MAL',
+                              onTap: _openJikanInfo,
+                            ),
+                            _buildActionPill(
+                              icon: Icons.more_horiz_rounded,
+                              label: 'Lainnya',
+                              onTap: _showPlayerTools,
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 18),
 
                         // Anime Channel Card (Subscribe / Ikuti)
                         Container(
@@ -2027,35 +1969,6 @@ class _WatchScreenState extends State<WatchScreen> with WidgetsBindingObserver {
                                     height: 1.4,
                                   ),
                                 ),
-                                if (_animeDetail != null &&
-                                    _animeDetail!.genres.isNotEmpty) ...[
-                                  const SizedBox(height: 8),
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 4,
-                                    children: _animeDetail!.genres.map((g) {
-                                      return Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 3,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: AppTheme.ytChipBackground,
-                                          borderRadius: BorderRadius.circular(
-                                            4,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          g,
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            color: AppTheme.ytTextPrimary,
-                                          ),
-                                        ),
-                                      );
-                                    }).toList(),
-                                  ),
-                                ],
                               ],
                             ),
                           ),
@@ -2261,7 +2174,7 @@ class _WatchScreenState extends State<WatchScreen> with WidgetsBindingObserver {
               : AppTheme.ytChipBackground,
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
-            color: isActive ? AppTheme.ytRed : Colors.transparent,
+            color: isActive ? AppTheme.ytRed : AppTheme.ytBorder,
             width: 0.7,
           ),
         ),

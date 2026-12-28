@@ -35,7 +35,9 @@ class AnimeVideoCard extends StatelessWidget {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => openAsSavedSeries && hasSeparateSeries
+        builder: (_) =>
+            AnimeProviders.byId(item.provider).downloadOnly ||
+                (openAsSavedSeries && hasSeparateSeries)
             ? AnimeDetailScreen(item: item)
             : directEpisodeId == null
             ? AnimeDetailScreen(
@@ -100,6 +102,8 @@ class AnimeVideoCard extends StatelessWidget {
                   ClipRRect(
                     borderRadius: BorderRadius.circular(12),
                     child: CachedNetworkImage(
+                      memCacheWidth: ImageHelper.decodeWidth(context, 54),
+                      fadeInDuration: ImageHelper.fadeDuration(context),
                       imageUrl: ImageHelper.getProxiedUrl(item.poster),
                       width: 54,
                       height: 72,
@@ -268,26 +272,29 @@ class AnimeVideoCard extends StatelessWidget {
       if (item.latestReleaseDate?.trim().isNotEmpty == true)
         item.latestReleaseDate!.trim(),
     ];
-    return parts.isEmpty ? 'Siap ditonton' : parts.take(2).join('  •  ');
+    return parts.isEmpty
+        ? (AnimeProviders.byId(item.provider).downloadOnly
+              ? 'Unduhan batch'
+              : 'Siap ditonton')
+        : parts.take(2).join('  •  ');
   }
 
   @override
   Widget build(BuildContext context) {
     final provider = AnimeProviders.byId(item.provider);
     return AnimeGlassSurface(
-      height: 170,
+      height:
+          192 +
+          (MediaQuery.textScalerOf(context).scale(14) - 14).clamp(0.0, 28.0) *
+              6,
       margin: const EdgeInsets.fromLTRB(14, 0, 14, 12),
       borderRadius: BorderRadius.circular(20),
-      color: AppTheme.glassSurface,
+      color: AppTheme.ytSurface,
       blurSigma: 0,
-      border: Border.all(color: AppTheme.glassBorder, width: 0.8),
-      boxShadow: [
-        BoxShadow(
-          color: Colors.black.withValues(alpha: 0.18),
-          blurRadius: 18,
-          offset: const Offset(0, 7),
-        ),
-      ],
+      border: Border.all(
+        color: AppTheme.ytBorder.withValues(alpha: 0.6),
+        width: 0.6,
+      ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
@@ -296,7 +303,7 @@ class AnimeVideoCard extends StatelessWidget {
           child: Row(
             children: [
               SizedBox(
-                width: 116,
+                width: MediaQuery.sizeOf(context).width < 360 ? 96 : 116,
                 height: double.infinity,
                 child: Stack(
                   fit: StackFit.expand,
@@ -311,6 +318,8 @@ class AnimeVideoCard extends StatelessWidget {
                       )
                     else
                       CachedNetworkImage(
+                        memCacheWidth: ImageHelper.decodeWidth(context, 116),
+                        fadeInDuration: ImageHelper.fadeDuration(context),
                         imageUrl: ImageHelper.getProxiedUrl(item.poster),
                         fit: BoxFit.cover,
                         placeholder: (_, _) => Container(
@@ -343,6 +352,7 @@ class AnimeVideoCard extends StatelessWidget {
                     ),
                     Positioned(
                       left: 8,
+                      right: 8,
                       bottom: 8,
                       child: AnimeGlassSurface(
                         padding: const EdgeInsets.symmetric(
@@ -351,16 +361,18 @@ class AnimeVideoCard extends StatelessWidget {
                         ),
                         color: AppTheme.glassChrome.withValues(alpha: 0.82),
                         borderRadius: BorderRadius.circular(9),
-                        blurSigma: 10,
+                        blurSigma: 0,
                         border: Border.all(
-                          color: AppTheme.ytRed.withValues(alpha: 0.7),
+                          color: AppTheme.glassBorder,
                           width: 0.8,
                         ),
                         child: Text(
                           _episodeLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            color: AppTheme.ytRed,
-                            fontSize: 9,
+                            color: AppTheme.ytTextPrimary,
+                            fontSize: 10,
                             fontWeight: FontWeight.w900,
                             letterSpacing: 0.35,
                           ),
@@ -411,19 +423,17 @@ class AnimeVideoCard extends StatelessWidget {
                                 vertical: 4,
                               ),
                               decoration: BoxDecoration(
-                                color: AppTheme.brandPurple.withValues(
-                                  alpha: 0.12,
-                                ),
+                                color: AppTheme.ytChipBackground,
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
-                                provider.name.toUpperCase(),
+                                provider.name,
+                                maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
-                                  color: AppTheme.brandPurple,
-                                  fontSize: 8,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: 0.55,
+                                  color: AppTheme.ytTextSecondary,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
                                 ),
                               ),
                             ),
@@ -439,6 +449,48 @@ class AnimeVideoCard extends StatelessWidget {
                               ),
                             ),
                           ],
+                          if (item.score != null &&
+                              item.score!.trim().isNotEmpty &&
+                              item.score != '0') ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppTheme.brandGold.withValues(
+                                  alpha: 0.14,
+                                ),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: AppTheme.brandGold.withValues(
+                                    alpha: 0.35,
+                                  ),
+                                  width: 0.5,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.star_rounded,
+                                    size: 11,
+                                    color: AppTheme.brandGold,
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    item.score!,
+                                    style: const TextStyle(
+                                      color: AppTheme.brandGold,
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                       const SizedBox(height: 9),
@@ -449,7 +501,7 @@ class AnimeVideoCard extends StatelessWidget {
                         style: const TextStyle(
                           color: AppTheme.ytTextPrimary,
                           fontSize: 14,
-                          fontWeight: FontWeight.w800,
+                          fontWeight: FontWeight.w700,
                           height: 1.28,
                           letterSpacing: -0.2,
                         ),
@@ -467,17 +519,23 @@ class AnimeVideoCard extends StatelessWidget {
                       const SizedBox(height: 5),
                       Row(
                         children: [
-                          const Icon(
-                            Icons.play_circle_fill_rounded,
-                            color: AppTheme.brandCyan,
+                          Icon(
+                            provider.downloadOnly
+                                ? Icons.folder_zip_outlined
+                                : Icons.arrow_forward_rounded,
+                            color: AppTheme.ytTextSecondary,
                             size: 17,
                           ),
                           const SizedBox(width: 5),
-                          const Expanded(
+                          Expanded(
                             child: Text(
-                              'Lihat detail',
-                              style: TextStyle(
-                                color: AppTheme.ytTextPrimary,
+                              provider.downloadOnly
+                                  ? 'Lihat batch'
+                                  : 'Buka anime',
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: AppTheme.ytTextSecondary,
                                 fontSize: 10,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -485,7 +543,10 @@ class AnimeVideoCard extends StatelessWidget {
                           ),
                           IconButton(
                             tooltip: 'Opsi anime',
-                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(
+                              minWidth: 48,
+                              minHeight: 48,
+                            ),
                             icon: const Icon(
                               Icons.more_horiz_rounded,
                               color: AppTheme.ytTextSecondary,

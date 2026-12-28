@@ -1,8 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../models/anime_model.dart';
 import '../models/anime_provider.dart';
+import '../models/collection_status.dart';
+import 'local_database/snapshot_database.dart';
+import 'local_database/snapshot_connection.dart';
 
 class BackupImportResult {
   final int subscriptions;
@@ -27,8 +33,198 @@ class StorageService extends ChangeNotifier {
 
   late SharedPreferences _prefs;
   bool _isInitialized = false;
+  SnapshotDatabase? _snapshotDatabase;
+  Map<String, dynamic>? _snapshotCache;
+  Future<void>? _snapshotWrites;
+  bool snapshotDatabaseUnavailable = false;
+  bool get usesSnapshotDatabase => _snapshotDatabase != null;
+
+  Future<void> _queueSnapshotWrite(Future<void> Function() action) async {
+    final previous = _snapshotWrites;
+    final done = Completer<void>();
+    _snapshotWrites = done.future;
+    try {
+      if (previous != null) await previous;
+      await action();
+    } finally {
+      if (identical(_snapshotWrites, done.future)) _snapshotWrites = null;
+      done.complete();
+    }
+  }
+
+  /// Called once at startup; Web keeps the existing local preferences path.
+  Future<void> initializeSnapshotDatabase() async {
+    if (_snapshotDatabase != null) return;
+    SnapshotDatabase? candidate;
+    try {
+      final connection = await openSnapshotConnection();
+      if (connection == null) return;
+      candidate = SnapshotDatabase(connection);
+      await candidate.importLegacyOnce(_readSnapshots());
+      _snapshotCache = await candidate.readSnapshots();
+      _snapshotDatabase = candidate;
+      snapshotDatabaseUnavailable = false;
+    } catch (_) {
+      await candidate?.close();
+      snapshotDatabaseUnavailable = true;
+      // Preserve legacy cache if SQLite cannot be opened; never erase user data.
+    }
+  }
+
+  Map<String, dynamic> _readSnapshots() {
+    if (_snapshotCache != null) return Map.of(_snapshotCache!);
+    try {
+      final raw = json.decode(_prefs.getString(_keyDetailSnapshots) ?? '{}');
+      return raw is Map<String, dynamic> ? raw : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> _writeSnapshots(Map<String, dynamic> values) async {
+    final database = _snapshotDatabase;
+    if (database == null) {
+      await _prefs.setString(_keyDetailSnapshots, json.encode(values));
+    } else {
+      await database.replaceSnapshots(values);
+      _snapshotCache = Map.of(values);
+    }
+  }
 
   static const String _keySubscriptions = 'yt_subscriptions';
+  static const _keySeriesStatuses = 'yt_series_statuses';
+  static const _keyBackupBaseline = 'yt_backup_baseline';
+  static const _keyBackupSnooze = 'yt_backup_snooze';
+
+  Map<String, String> _validatedStatuses(Object? raw) {
+    if (raw is! Map) return {};
+    return Map.fromEntries(
+      raw.entries
+          .where((entry) {
+            final parts = entry.key.toString().split('::');
+            return parts.length == 2 &&
+                parts.last.isNotEmpty &&
+                AnimeProviders.isSelectable(parts.first) &&
+                CollectionStatus.values.any(
+                  (value) => value.name == entry.value,
+                );
+          })
+          .take(2000)
+          .map(
+            (entry) => MapEntry(entry.key.toString(), entry.value.toString()),
+          ),
+    );
+  }
+
+  Map<String, String> getSeriesStatuses() {
+    if (!_isInitialized) return {};
+    try {
+      return _validatedStatuses(
+        json.decode(_prefs.getString(_keySeriesStatuses) ?? '{}'),
+      );
+    } catch (_) {
+      return {};
+    }
+  }
+
+  CollectionStatus? getSeriesStatus(String provider, String id) {
+    final value = getSeriesStatuses()['$provider::$id'];
+    for (final status in CollectionStatus.values) {
+      if (status.name == value) return status;
+    }
+    return null;
+  }
+
+  Future<void> setSeriesStatus(
+    String provider,
+    String id,
+    CollectionStatus? status,
+  ) async {
+    if (!_isInitialized) await init();
+    if (!AnimeProviders.isSelectable(provider) ||
+        id.isEmpty ||
+        id.contains('::')) {
+      return;
+    }
+    final values = getSeriesStatuses();
+    final key = '$provider::$id';
+    if (status == null) {
+      values.remove(key);
+    } else {
+      values[key] = status.name;
+    }
+    await _prefs.setString(
+      _keySeriesStatuses,
+      json.encode(_validatedStatuses(values)),
+    );
+    notifyListeners();
+  }
+
+  List<String> backupCollectionFingerprint() {
+    final states = getSeriesStatuses();
+    return {
+      ...getSubscriptions().map((e) => 'ikuti:${e.provider}::${e.animeId}'),
+      ...getWatchLater().map((e) => 'nanti:${e.provider}::${e.animeId}'),
+      ...states.entries.map((e) => 'status:${e.key}:${e.value}'),
+    }.toList()..sort();
+  }
+
+  bool get shouldRemindBackup {
+    if (!_isInitialized) return false;
+    if (DateTime.now().millisecondsSinceEpoch <
+        (_prefs.getInt(_keyBackupSnooze) ?? 0)) {
+      return false;
+    }
+    final before = (_prefs.getStringList(_keyBackupBaseline) ?? []).toSet();
+    final now = backupCollectionFingerprint().toSet();
+    return now.difference(before).length + before.difference(now).length >= 10;
+  }
+
+  Future<void> markBackupSaved(List<String> fingerprint) async {
+    if (!_isInitialized) await init();
+    await _prefs.setStringList(_keyBackupBaseline, fingerprint);
+    notifyListeners();
+  }
+
+  Future<void> snoozeBackupReminder() async {
+    if (!_isInitialized) await init();
+    await _prefs.setInt(
+      _keyBackupSnooze,
+      DateTime.now().add(const Duration(days: 7)).millisecondsSinceEpoch,
+    );
+    notifyListeners();
+  }
+
+  List<AnimeDetail> getDetailSnapshots() {
+    if (!_isInitialized) return [];
+    try {
+      final raw = _readSnapshots();
+      return raw.keys
+          .map((key) {
+            final parts = key.toString().split('::');
+            return parts.length == 2
+                ? getDetailSnapshot(parts.first, parts.last)
+                : null;
+          })
+          .whereType<AnimeDetail>()
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  int get snapshotBytes =>
+      !_isInitialized ? 0 : utf8.encode(json.encode(_readSnapshots())).length;
+
+  Future<void> clearDetailSnapshots() async {
+    if (!_isInitialized) await init();
+    await _queueSnapshotWrite(() async {
+      await _writeSnapshots({});
+      await _prefs.remove(_keyDetailSnapshots);
+    });
+    notifyListeners();
+  }
+
   static const String _keyHistory = 'yt_watch_history';
   static const String _keyWatchLater = 'yt_watch_later';
   static const String _keyLiked = 'yt_liked_items';
@@ -42,6 +238,17 @@ class StorageService extends ChangeNotifier {
   static const String _keyApiRequestTimestamps = 'yt_api_request_timestamps';
   static const String _keyPreferredServers = 'yt_preferred_servers';
   static const String _keyAutoplayNext = 'yt_autoplay_next';
+  static const String _keyMediaKit = 'yt_media_kit_enabled';
+
+  bool getMediaKitEnabled() =>
+      _isInitialized && (_prefs.getBool(_keyMediaKit) ?? false);
+
+  Future<void> setMediaKitEnabled(bool enabled) async {
+    if (!_isInitialized) await init();
+    await _prefs.setBool(_keyMediaKit, enabled);
+    notifyListeners();
+  }
+
   static const String _keyPlaybackQueue = 'yt_playback_queue';
   static const String _keyProviderHealth = 'yt_provider_health';
   static const String _keyDownloadPublicPaths = 'yt_download_public_paths';
@@ -466,6 +673,19 @@ class StorageService extends ChangeNotifier {
     await _prefs.setStringList(_keyApiRequestTimestamps, values);
   }
 
+  DateTime? getApiServerCooldown() => _isInitialized
+      ? DateTime.tryParse(_prefs.getString('yt_api_server_cooldown') ?? '')
+      : null;
+
+  Future<void> saveApiServerCooldown(DateTime? until) async {
+    if (!_isInitialized) await init();
+    if (until == null) {
+      await _prefs.remove('yt_api_server_cooldown');
+    } else {
+      await _prefs.setString('yt_api_server_cooldown', until.toIso8601String());
+    }
+  }
+
   // ==========================================
   // PLAYER & LOCAL API DIAGNOSTICS
   // ==========================================
@@ -882,9 +1102,7 @@ class StorageService extends ChangeNotifier {
   AnimeDetail? getDetailSnapshot(String provider, String animeId) {
     if (!_isInitialized) return null;
     try {
-      final decoded = json.decode(
-        _prefs.getString(_keyDetailSnapshots) ?? '{}',
-      );
+      final decoded = _readSnapshots();
       final raw = decoded['$provider::$animeId'];
       if (raw is! Map) return null;
       final payload = Map<String, dynamic>.from(raw['data'] as Map);
@@ -896,13 +1114,11 @@ class StorageService extends ChangeNotifier {
 
   Future<void> saveDetailSnapshot(AnimeDetail detail) async {
     if (!_isInitialized) await init();
-    Map<String, dynamic> decoded = {};
-    try {
-      final raw = json.decode(_prefs.getString(_keyDetailSnapshots) ?? '{}');
-      if (raw is Map) {
-        decoded = raw.map((key, value) => MapEntry(key.toString(), value));
-      }
-    } catch (_) {}
+    await _queueSnapshotWrite(() => _saveDetailSnapshot(detail));
+  }
+
+  Future<void> _saveDetailSnapshot(AnimeDetail detail) async {
+    final decoded = _readSnapshots();
     final snapshotKey = '${detail.provider}::${detail.animeId}';
     final previousRaw = decoded[snapshotKey];
     final previousIds = <String>{};
@@ -932,7 +1148,7 @@ class StorageService extends ChangeNotifier {
     while (decoded.length > 30) {
       decoded.remove(decoded.keys.first);
     }
-    await _prefs.setString(_keyDetailSnapshots, json.encode(decoded));
+    await _writeSnapshots(decoded);
     if (previousIds.isNotEmpty &&
         (isSubscribed(detail.animeId, provider: detail.provider) ||
             isInWatchLater(detail.animeId, provider: detail.provider))) {
@@ -1432,6 +1648,7 @@ class StorageService extends ChangeNotifier {
         'subscriptions': getSubscriptions()
             .map((item) => item.toJson())
             .toList(),
+        'seriesStatuses': getSeriesStatuses(),
         'history': getHistory().map((item) => item.toJson()).toList(),
         'watchLater': getWatchLater().map((item) => item.toJson()).toList(),
         'likedIds': getLikedIds(),
@@ -1612,6 +1829,10 @@ class StorageService extends ChangeNotifier {
         ),
       ),
       _prefs.setString(_keyCollectionFolders, json.encode(collectionFolders)),
+      _prefs.setString(
+        _keySeriesStatuses,
+        json.encode(_validatedStatuses(data['seriesStatuses'])),
+      ),
       _prefs.setString(
         _keyPlaybackMarkers,
         json.encode(

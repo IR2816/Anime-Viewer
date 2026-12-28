@@ -7,6 +7,7 @@ import 'theme/app_theme.dart';
 import 'services/storage_service.dart';
 import 'services/anime_api_service.dart';
 import 'services/picture_in_picture_service.dart';
+import 'services/player_backend_service.dart';
 import 'screens/main_navigation_screen.dart';
 
 void main() {
@@ -31,6 +32,12 @@ void main() {
 
       // Initialize Local Storage
       await StorageService().init();
+      await StorageService().initializeSnapshotDatabase();
+      try {
+        PlayerBackendService.initialize(StorageService().getMediaKitEnabled());
+      } catch (_) {
+        // Keep the registered platform player if optional native loading fails.
+      }
       await PictureInPictureService().configure(
         StorageService().getPictureInPictureEnabled(),
       );

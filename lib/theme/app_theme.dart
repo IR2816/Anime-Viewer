@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+
 import 'package:google_fonts/google_fonts.dart';
+import 'app_page_transitions.dart';
 
 class AppTheme {
   // AnimeTube visual system. Legacy yt* names are kept to avoid duplicating
@@ -39,6 +41,15 @@ class AppTheme {
       brightness: Brightness.dark,
       scaffoldBackgroundColor: highContrast ? Colors.black : ytBackground,
       primaryColor: ytRed,
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: AppPageTransitions(),
+          TargetPlatform.windows: AppPageTransitions(),
+          TargetPlatform.linux: AppPageTransitions(),
+          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+        },
+      ),
       colorScheme: ColorScheme.dark(
         primary: ytRed,
         secondary: brandPurple,

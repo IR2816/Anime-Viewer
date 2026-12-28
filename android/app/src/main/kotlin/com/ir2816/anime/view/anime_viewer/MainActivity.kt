@@ -18,6 +18,8 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
+import com.ir2816.animetube.ab.AbEngine
+import io.flutter.plugin.common.EventChannel
 
 class MainActivity : FlutterActivity() {
     companion object {
@@ -41,6 +43,20 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        val abEngine = AbEngine.get(applicationContext)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "animetube/ab_downloads")
+            .setMethodCallHandler { call, result ->
+                abEngine.call(call.method, call.arguments as? Map<*, *> ?: emptyMap<String, Any>()) { value, error ->
+                    if (error == null) result.success(value) else result.error("ab_download", error, null)
+                }
+            }
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "animetube/ab_download_events")
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                    abEngine.listener = { rows -> events.success(rows) }
+                }
+                override fun onCancel(arguments: Any?) { abEngine.listener = null }
+            })
         mediaChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "com.ir2816.animetube/picture_in_picture",

@@ -44,8 +44,8 @@ class _ProviderPickerSheetState extends State<_ProviderPickerSheet> {
 
   List<AnimeProviderConfig> get _filteredProviders {
     final query = _query.trim().toLowerCase();
-    if (query.isEmpty) return AnimeProviders.all;
-    return AnimeProviders.all
+    if (query.isEmpty) return AnimeProviders.selectable;
+    return AnimeProviders.selectable
         .where(
           (provider) =>
               provider.name.toLowerCase().contains(query) ||
@@ -351,75 +351,87 @@ class _ProviderTile extends StatelessWidget {
           width: selected ? 1 : 0.5,
         ),
       ),
-      child: ListTile(
-        enabled: provider.selectable,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-        leading: _ProviderAvatar(provider: provider, selected: selected),
-        title: Row(
-          children: [
-            Flexible(
-              child: Text(
-                provider.name,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: provider.selectable
-                      ? AppTheme.ytTextPrimary
-                      : AppTheme.ytTextTertiary,
-                  fontWeight: FontWeight.w700,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          enabled: provider.selectable,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 5,
+          ),
+          leading: _ProviderAvatar(provider: provider, selected: selected),
+          title: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  provider.name,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: provider.selectable
+                        ? AppTheme.ytTextPrimary
+                        : AppTheme.ytTextTertiary,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-            ),
-            if (selected) ...[
-              const SizedBox(width: 7),
-              const _TinyBadge(label: 'AKTIF', color: AppTheme.ytRed),
+              if (selected) ...[
+                const SizedBox(width: 7),
+                const _TinyBadge(label: 'AKTIF', color: AppTheme.ytRed),
+              ],
+              if (provider.ageRestricted) ...[
+                const SizedBox(width: 7),
+                const _TinyBadge(label: '18+', color: Colors.orange),
+              ],
             ],
-            if (provider.ageRestricted) ...[
-              const SizedBox(width: 7),
-              const _TinyBadge(label: '18+', color: Colors.orange),
-            ],
-          ],
-        ),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox(height: 3),
-            Text(
-              provider.unavailableReason ?? provider.description,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: AppTheme.ytTextSecondary,
-                fontSize: 11,
-                height: 1.3,
+          ),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 3),
+              Text(
+                provider.unavailableReason ?? provider.description,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: AppTheme.ytTextSecondary,
+                  fontSize: 11,
+                  height: 1.3,
+                ),
               ),
-            ),
-            if (provider.selectable) ...[
-              const SizedBox(height: 7),
-              Wrap(
-                spacing: 5,
-                runSpacing: 5,
-                children: [
-                  if (healthLabel != null)
-                    _TinyBadge(label: healthLabel, color: healthColor),
-                  if (provider.supportsHome) const _TinyBadge(label: 'Home'),
-                  if (provider.supportsSearch) const _TinyBadge(label: 'Cari'),
-                  if (provider.supportsStreaming)
-                    const _TinyBadge(label: 'Nonton'),
-                  if (provider.supportsSchedule)
-                    const _TinyBadge(label: 'Jadwal'),
-                  if (provider.supportsGenres) const _TinyBadge(label: 'Genre'),
-                ],
-              ),
+              if (provider.selectable) ...[
+                const SizedBox(height: 7),
+                Wrap(
+                  spacing: 5,
+                  runSpacing: 5,
+                  children: [
+                    if (healthLabel != null)
+                      _TinyBadge(label: healthLabel, color: healthColor),
+                    if (provider.supportsHome) const _TinyBadge(label: 'Home'),
+                    if (provider.supportsSearch)
+                      const _TinyBadge(label: 'Cari'),
+                    if (provider.supportsStreaming)
+                      const _TinyBadge(label: 'Nonton'),
+                    if (provider.downloadOnly)
+                      const _TinyBadge(label: 'Download batch'),
+                    if (provider.supportsSchedule)
+                      const _TinyBadge(label: 'Jadwal'),
+                    if (provider.supportsGenres)
+                      const _TinyBadge(label: 'Genre'),
+                  ],
+                ),
+              ],
             ],
-          ],
+          ),
+          trailing: provider.selectable
+              ? Icon(
+                  selected ? Icons.check_circle : Icons.chevron_right,
+                  color: selected ? AppTheme.ytRed : AppTheme.ytTextTertiary,
+                )
+              : const Icon(Icons.lock_outline, color: AppTheme.ytTextTertiary),
+          onTap: onTap,
         ),
-        trailing: provider.selectable
-            ? Icon(
-                selected ? Icons.check_circle : Icons.chevron_right,
-                color: selected ? AppTheme.ytRed : AppTheme.ytTextTertiary,
-              )
-            : const Icon(Icons.lock_outline, color: AppTheme.ytTextTertiary),
-        onTap: onTap,
       ),
     );
   }

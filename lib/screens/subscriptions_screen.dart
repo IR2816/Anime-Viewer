@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../models/anime_model.dart';
 import '../models/anime_provider.dart';
+import '../models/collection_status.dart';
+import 'local_library_screen.dart';
 import '../theme/app_theme.dart';
 import '../services/storage_service.dart';
 import '../widgets/anime_video_card.dart';
@@ -19,6 +21,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
   String? _provider;
   bool _alphabetical = false;
   bool _newOnly = false;
+  CollectionStatus? _status;
 
   @override
   void initState() {
@@ -148,6 +151,9 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
         .where(
           (item) =>
               item.title.toLowerCase().contains(query) &&
+              (_status == null ||
+                  _storage.getSeriesStatus(item.provider, item.animeId) ==
+                      _status) &&
               (_provider == null || item.provider == _provider) &&
               (!_newOnly ||
                   _storage.getNewEpisodeCount(item.provider, item.animeId) > 0),
@@ -192,6 +198,19 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                   style: const TextStyle(color: AppTheme.ytTextSecondary),
                 ),
                 const SizedBox(height: 20),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    icon: const Icon(Icons.offline_pin_outlined),
+                    label: const Text('Buka perpustakaan offline'),
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const LocalLibraryScreen(),
+                      ),
+                    ),
+                  ),
+                ),
                 TextField(
                   controller: _search,
                   onChanged: (_) => setState(() {}),
@@ -249,6 +268,29 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                       label: const Text('Episode baru'),
                       selected: _newOnly,
                       onSelected: (value) => setState(() => _newOnly = value),
+                    ),
+                    PopupMenuButton<String>(
+                      tooltip: 'Filter status koleksi',
+                      onSelected: (value) => setState(
+                        () => _status = value.isEmpty
+                            ? null
+                            : CollectionStatus.values.byName(value),
+                      ),
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(
+                          value: '',
+                          child: Text('Semua status'),
+                        ),
+                        for (final status in CollectionStatus.values)
+                          PopupMenuItem(
+                            value: status.name,
+                            child: Text(status.label),
+                          ),
+                      ],
+                      child: Chip(
+                        label: Text(_status?.label ?? 'Semua status'),
+                        avatar: const Icon(Icons.filter_list, size: 18),
+                      ),
                     ),
                     FilterChip(
                       label: const Text('Judul A–Z'),
@@ -337,6 +379,7 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                         _search.clear();
                         _provider = null;
                         _newOnly = false;
+                        _status = null;
                       }),
                       child: const Text('Reset filter'),
                     ),
@@ -369,10 +412,87 @@ class _SubscriptionsScreenState extends State<SubscriptionsScreen> {
                   color: AppTheme.ytRedDark,
                   child: const Icon(Icons.delete_outline),
                 ),
-                child: AnimeVideoCard(
-                  item: item,
-                  openAsSavedSeries: true,
-                  badgeLabel: count > 0 ? '$count EP BARU' : null,
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 12, 2),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppTheme.ytSurfaceElevated,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: AppTheme.ytBorder,
+                                width: 0.6,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.bookmark_outline_rounded,
+                                  size: 12,
+                                  color: AppTheme.brandCyan,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  _storage
+                                          .getSeriesStatus(
+                                            item.provider,
+                                            item.animeId,
+                                          )
+                                          ?.label ??
+                                      'Belum diberi status',
+                                  style: const TextStyle(
+                                    fontSize: 10,
+                                    color: AppTheme.ytTextSecondary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const Spacer(),
+                          PopupMenuButton<String>(
+                            tooltip: 'Ubah status koleksi',
+                            icon: const Icon(
+                              Icons.edit_note_rounded,
+                              size: 18,
+                              color: AppTheme.ytTextTertiary,
+                            ),
+                            onSelected: (value) => _storage.setSeriesStatus(
+                              item.provider,
+                              item.animeId,
+                              value.isEmpty
+                                  ? null
+                                  : CollectionStatus.values.byName(value),
+                            ),
+                            itemBuilder: (_) => [
+                              for (final status in CollectionStatus.values)
+                                PopupMenuItem(
+                                  value: status.name,
+                                  child: Text(status.label),
+                                ),
+                              const PopupMenuItem(
+                                value: '',
+                                child: Text('Hapus status'),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    AnimeVideoCard(
+                      item: item,
+                      openAsSavedSeries: true,
+                      badgeLabel: count > 0 ? '$count EP BARU' : null,
+                    ),
+                  ],
                 ),
               );
             },

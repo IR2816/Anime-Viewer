@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import '../models/anime_provider.dart';
 import '../theme/app_theme.dart';
@@ -5,12 +7,10 @@ import '../services/storage_service.dart';
 import '../screens/search_screen.dart';
 import '../screens/downloads_screen.dart';
 import 'provider_picker_sheet.dart';
-import 'anime_glass_surface.dart';
 
 class YtHeader extends StatelessWidget implements PreferredSizeWidget {
   final String currentProvider;
   final Function(String) onProviderChanged;
-
   const YtHeader({
     super.key,
     required this.currentProvider,
@@ -18,233 +18,178 @@ class YtHeader extends StatelessWidget implements PreferredSizeWidget {
   });
 
   @override
-  Size get preferredSize => const Size.fromHeight(64);
+  Size get preferredSize => const Size.fromHeight(80);
 
   Future<void> _showProviderDialog(BuildContext context) async {
     final selected = await showProviderPicker(
       context,
       currentProvider: currentProvider,
     );
-    if (selected == null || selected == currentProvider) return;
+    if (!context.mounted || selected == null || selected == currentProvider) {
+      return;
+    }
     onProviderChanged(selected);
     await StorageService().setSelectedProvider(selected);
   }
 
   @override
   Widget build(BuildContext context) {
-    final isCompact = MediaQuery.sizeOf(context).width < 420;
     final provider = AnimeProviders.byId(currentProvider);
-
-    return AppBar(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      toolbarHeight: 64,
-      titleSpacing: 16,
-      flexibleSpace: const AnimeGlassSurface(
-        borderRadius: BorderRadius.zero,
-        color: AppTheme.glassChrome,
-        blurSigma: 20,
-        border: Border(
-          bottom: BorderSide(color: AppTheme.glassBorder, width: 0.7),
+    final compact = MediaQuery.sizeOf(context).width < 360;
+    final noBlur =
+        MediaQuery.disableAnimationsOf(context) ||
+        StorageService().getHighContrastEnabled();
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(
+          sigmaX: noBlur ? 0 : 14,
+          sigmaY: noBlur ? 0 : 14,
         ),
-        child: SizedBox.expand(),
-      ),
-      title: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: AppTheme.ytRed,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.28),
-                width: 0.8,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: AppTheme.ytRed.withValues(alpha: 0.24),
-                  blurRadius: 14,
-                  offset: const Offset(0, 5),
-                ),
-              ],
-            ),
-            child: const Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Center(
-                  child: Icon(
-                    Icons.play_arrow_rounded,
-                    color: Colors.white,
-                    size: 25,
-                  ),
-                ),
-                Positioned(
-                  right: -3,
-                  top: -4,
-                  child: Icon(
-                    Icons.auto_awesome_rounded,
-                    color: AppTheme.brandCyan,
-                    size: 11,
-                  ),
-                ),
-              ],
+        child: Container(
+          height: 80 + MediaQuery.of(context).padding.top,
+          decoration: BoxDecoration(
+            color: AppTheme.ytBackground.withValues(alpha: noBlur ? 1 : 0.88),
+            border: const Border(
+              bottom: BorderSide(color: AppTheme.ytBorder, width: 0.5),
             ),
           ),
-          const SizedBox(width: 10),
-          const Flexible(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'AnimeTube',
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: AppTheme.ytTextPrimary,
-                    fontWeight: FontWeight.w900,
-                    fontSize: 18,
-                    letterSpacing: -0.6,
-                  ),
-                ),
-                Text(
-                  'STORIES  •  WORLDS  •  ANIME',
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: AppTheme.ytTextTertiary,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 6.5,
-                    letterSpacing: 0.9,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (!isCompact) ...[
-            const SizedBox(width: 8),
-            Container(
-              width: 5,
-              height: 5,
-              decoration: const BoxDecoration(
-                color: AppTheme.brandCyan,
-                shape: BoxShape.circle,
-              ),
-            ),
-          ],
-        ],
-      ),
-      actions: [
-        if (isCompact)
-          IconButton(
-            icon: Container(
-              width: 34,
-              height: 34,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: AppTheme.ytSurfaceElevated,
-                borderRadius: BorderRadius.circular(11),
-                border: Border.all(color: AppTheme.ytBorder),
-              ),
-              child: Text(
-                provider.shortName.characters.take(2).toString(),
-                style: const TextStyle(
-                  color: AppTheme.ytRed,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-            ),
-            tooltip: 'Ganti provider',
-            onPressed: () => _showProviderDialog(context),
-          ),
-        if (!isCompact)
-          InkWell(
-            onTap: () => _showProviderDialog(context),
-            borderRadius: BorderRadius.circular(14),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              margin: const EdgeInsets.only(right: 6),
-              decoration: BoxDecoration(
-                color: AppTheme.ytSurfaceElevated,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppTheme.ytBorder, width: 0.7),
-              ),
+          child: SafeArea(
+            bottom: false,
+            child: SizedBox(
+              height: 80,
               child: Row(
-                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  const Icon(
-                    Icons.hub_outlined,
-                    size: 15,
-                    color: AppTheme.brandCyan,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    provider.name,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: AppTheme.ytTextPrimary,
+                  const SizedBox(width: 14),
+                  // Logo & provider selector
+                  Expanded(
+                    child: Tooltip(
+                      message: 'Ganti provider',
+                      child: Semantics(
+                        button: true,
+                        label: 'Ganti provider, sumber aktif ${provider.name}',
+                        child: InkWell(
+                          onTap: () => _showProviderDialog(context),
+                          borderRadius: BorderRadius.circular(14),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Row(
+                              children: [
+                                if (!compact) ...[
+                                  Container(
+                                    width: 40,
+                                    height: 40,
+                                    decoration: BoxDecoration(
+                                      color: AppTheme.ytRed,
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                    child: const Icon(
+                                      Icons.play_arrow_rounded,
+                                      color: Colors.white,
+                                      size: 26,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                ],
+                                Expanded(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text(
+                                        'AnimeTube',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 19,
+                                          fontWeight: FontWeight.w900,
+                                          letterSpacing: -0.8,
+                                          color: AppTheme.ytTextPrimary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Row(
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              provider.name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                                color: AppTheme.ytRed,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 2),
+                                          const Icon(
+                                            Icons.keyboard_arrow_down_rounded,
+                                            size: 15,
+                                            color: AppTheme.ytRed,
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-                  const Icon(
-                    Icons.arrow_drop_down,
-                    size: 16,
+                  // Action icons
+                  IconButton(
+                    tooltip: 'Download Manager',
+                    icon: const Icon(Icons.download_outlined, size: 22),
                     color: AppTheme.ytTextSecondary,
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const DownloadsScreen(),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 10),
+                    child: Material(
+                      color: AppTheme.ytSurfaceElevated,
+                      borderRadius: BorderRadius.circular(14),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        customBorder: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                SearchScreen(initialProvider: currentProvider),
+                          ),
+                        ),
+                        child: const Tooltip(
+                          message: 'Cari Anime',
+                          child: Padding(
+                            padding: EdgeInsets.all(13),
+                            child: Icon(
+                              Icons.search_rounded,
+                              size: 22,
+                              color: AppTheme.ytTextPrimary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ),
             ),
           ),
-        IconButton(
-          icon: Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: AppTheme.ytSurfaceElevated,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Icon(
-              Icons.downloading_rounded,
-              size: 21,
-              color: AppTheme.ytRed,
-            ),
-          ),
-          tooltip: 'Download Manager',
-          onPressed: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const DownloadsScreen()),
-            );
-          },
         ),
-        IconButton(
-          icon: Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: AppTheme.ytSurfaceElevated,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Icon(
-              Icons.search_rounded,
-              size: 21,
-              color: AppTheme.ytTextPrimary,
-            ),
-          ),
-          tooltip: 'Cari Anime',
-          onPressed: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (context) =>
-                    SearchScreen(initialProvider: currentProvider),
-              ),
-            );
-          },
-        ),
-        const SizedBox(width: 8),
-      ],
+      ),
     );
   }
 }

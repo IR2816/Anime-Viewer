@@ -44,3 +44,29 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Local signing, credentials, and environment files
+android/key.properties
+android/local.properties
+*.jks
+*.keystore
+.env
+.env.*
+*.animetube-backup
+
+# Local build outputs & Gradle caches
+*.apk
+*.aab
+/android/.gradle/
+/android/app/build/
+/android/ab_downloader/build/
+
+# Local project/agent notes and update logs (keep public docs and attribution).
+/*.md
+/*.MD
+!/README.md
+!/LICENSE.md
+!/NOTICE.md
+!/THIRD_PARTY_NOTICES.md
+!/CONTRIBUTING.md
+!/SECURITY.md

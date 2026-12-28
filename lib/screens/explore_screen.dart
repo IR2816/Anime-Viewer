@@ -5,15 +5,19 @@ import '../theme/app_theme.dart';
 import '../services/anime_api_service.dart';
 import '../services/storage_service.dart';
 import '../widgets/anime_video_card.dart';
+import '../widgets/jikan_info_modal.dart';
+import 'search_screen.dart';
 
 class ExploreScreen extends StatefulWidget {
   final String provider;
   final bool isActive;
+  final String? initialGenreTitle;
 
   const ExploreScreen({
     super.key,
     required this.provider,
     this.isActive = true,
+    this.initialGenreTitle,
   });
 
   @override
@@ -31,6 +35,7 @@ class _ExploreScreenState extends State<ExploreScreen>
   bool _isGenreLoading = false;
   bool _scheduleLoaded = false;
   bool _genresLoaded = false;
+  bool _initialGenreHandled = false;
   String? _scheduleError;
   String? _genreError;
 
@@ -61,7 +66,9 @@ class _ExploreScreenState extends State<ExploreScreen>
     _tabController = TabController(
       length: 3,
       vsync: this,
-      initialIndex: _storage.getExploreTabIndex(widget.provider),
+      initialIndex: widget.initialGenreTitle != null
+          ? 1
+          : _storage.getExploreTabIndex(widget.provider),
     );
     _tabController.addListener(_onTabChanged);
     if (widget.isActive) _loadData();
@@ -173,7 +180,11 @@ class _ExploreScreenState extends State<ExploreScreen>
       if (mounted &&
           generation == _genreGeneration &&
           provider == widget.provider) {
-        setState(() => _genres = genres);
+        setState(() {
+          _genres = genres;
+          _isGenreLoading = false;
+        });
+        await _openInitialGenre();
       }
     } catch (error) {
       if (mounted &&
@@ -185,6 +196,30 @@ class _ExploreScreenState extends State<ExploreScreen>
       if (mounted && generation == _genreGeneration) {
         setState(() => _isGenreLoading = false);
       }
+    }
+  }
+
+  Future<void> _openInitialGenre() async {
+    if (_initialGenreHandled || widget.initialGenreTitle == null) return;
+    _initialGenreHandled = true;
+    final title = widget.initialGenreTitle!.trim().toLowerCase();
+    final matches = _genres
+        .where(
+          (genre) =>
+              genre.title.trim().toLowerCase() == title &&
+              genre.genreId.trim().isNotEmpty,
+        )
+        .toList();
+    if (matches.length == 1) {
+      await _loadGenreAnime(matches.single.genreId, matches.single.title);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Genre tidak ditemukan dalam katalog sumber ini. Pilih genre yang tersedia.',
+          ),
+        ),
+      );
     }
   }
 
@@ -212,6 +247,10 @@ class _ExploreScreenState extends State<ExploreScreen>
   }
 
   Future<void> _retryGenres() async {
+    if (widget.initialGenreTitle != null && !_initialGenreHandled) {
+      await _loadGenres();
+      return;
+    }
     final provider = widget.provider;
     setState(() {
       _isGenreLoading = true;
@@ -223,7 +262,11 @@ class _ExploreScreenState extends State<ExploreScreen>
         forceRefresh: true,
       );
       if (mounted && provider == widget.provider) {
-        setState(() => _genres = genres);
+        setState(() {
+          _genres = genres;
+          _isGenreLoading = false;
+        });
+        await _openInitialGenre();
       }
     } catch (e) {
       if (mounted && provider == widget.provider) {
@@ -458,10 +501,10 @@ class _ExploreScreenState extends State<ExploreScreen>
                 dividerColor: Colors.transparent,
                 indicatorSize: TabBarIndicatorSize.tab,
                 indicator: BoxDecoration(
-                  color: AppTheme.ytTextPrimary,
+                  color: AppTheme.ytRed,
                   borderRadius: BorderRadius.circular(13),
                 ),
-                labelColor: AppTheme.ytBackground,
+                labelColor: Colors.white,
                 unselectedLabelColor: AppTheme.ytTextSecondary,
                 labelStyle: const TextStyle(
                   fontWeight: FontWeight.w800,
@@ -509,6 +552,142 @@ class _ExploreScreenState extends State<ExploreScreen>
       return ListView(
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 20),
         children: [
+          // Jikan MAL Database Access Card (Anime only, not adult/nekopoi)
+          if (widget.provider != 'nekopoi')
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF141C2E), Color(0xFF19253C)],
+                ),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: AppTheme.brandPurple.withValues(alpha: 0.4),
+                  width: 0.8,
+                ),
+              ),
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: () {
+                    JikanSearchDialog.show(
+                      context,
+                      initialQuery: '',
+                      onSelected: (selected) {
+                        JikanInfoSheet.show(
+                          context,
+                          animeInfo: selected,
+                          activeProvider: widget.provider,
+                          onWatchOnProvider: (title) {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => SearchScreen(
+                                  initialProvider: widget.provider,
+                                ),
+                              ),
+                            );
+                          },
+                        );
+                      },
+                    );
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(
+                              0xFF2E51A2,
+                            ).withValues(alpha: 0.25),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: const Color(0xFF2E51A2),
+                              width: 0.7,
+                            ),
+                          ),
+                          child: const Icon(
+                            Icons.menu_book_rounded,
+                            color: AppTheme.brandCyan,
+                            size: 24,
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF2E51A2),
+                                      borderRadius: BorderRadius.circular(4),
+                                    ),
+                                    child: const Text(
+                                      'MYANIMELIST API',
+                                      style: TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                  ),
+                                  const Text(
+                                    'Database Info',
+                                    style: TextStyle(
+                                      color: AppTheme.brandGold,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              const Text(
+                                'Cari Informasi & Statistik Anime',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: AppTheme.ytTextPrimary,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              const Text(
+                                'Sinopsis lengkap, skor MAL, trailer resmi, seiyuu & karakter.',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: AppTheme.ytTextTertiary,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          color: AppTheme.ytTextSecondary,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
@@ -559,16 +738,29 @@ class _ExploreScreenState extends State<ExploreScreen>
                   ),
                   child: Row(
                     children: [
-                      Icon(
-                        _browseIcon(category.id),
-                        color:
-                            category.id.contains('jav') ||
-                                category.id.contains('3d')
-                            ? AppTheme.brandPurple
-                            : AppTheme.ytRed,
-                        size: 21,
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color:
+                              (category.id.contains('jav') ||
+                                          category.id.contains('3d')
+                                      ? AppTheme.brandPurple
+                                      : AppTheme.ytRed)
+                                  .withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(
+                          _browseIcon(category.id),
+                          color:
+                              category.id.contains('jav') ||
+                                  category.id.contains('3d')
+                              ? AppTheme.brandPurple
+                              : AppTheme.ytRed,
+                          size: 20,
+                        ),
                       ),
-                      const SizedBox(width: 9),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           category.label,
@@ -804,13 +996,18 @@ class _ExploreScreenState extends State<ExploreScreen>
       return Column(
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            color: AppTheme.ytSurface,
+            padding: const EdgeInsets.fromLTRB(8, 10, 14, 10),
+            decoration: BoxDecoration(
+              color: AppTheme.ytSurface,
+              border: const Border(
+                bottom: BorderSide(color: AppTheme.glassBorder),
+              ),
+            ),
             child: Row(
               children: [
                 IconButton(
                   icon: const Icon(
-                    Icons.arrow_back,
+                    Icons.arrow_back_rounded,
                     color: AppTheme.ytTextPrimary,
                   ),
                   onPressed: () {
@@ -823,24 +1020,48 @@ class _ExploreScreenState extends State<ExploreScreen>
                     });
                   },
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  'Genre: $_selectedGenre',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                    color: AppTheme.ytTextPrimary,
+                const SizedBox(width: 4),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppTheme.ytRed,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(
+                    Icons.label_rounded,
+                    color: Colors.white,
+                    size: 15,
                   ),
                 ),
-                const Spacer(),
-                if (!_isLoadingGenreAnime)
-                  Text(
-                    '${_genreAnimeList.length} Judul',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppTheme.ytTextSecondary,
-                    ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Genre: ${_selectedGenre!}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15,
+                          color: AppTheme.ytTextPrimary,
+                        ),
+                      ),
+                      if (!_isLoadingGenreAnime)
+                        Text(
+                          '${_genreAnimeList.length} judul ditemukan',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppTheme.ytTextSecondary,
+                          ),
+                        ),
+                    ],
                   ),
+                ),
               ],
             ),
           ),
@@ -910,48 +1131,67 @@ class _ExploreScreenState extends State<ExploreScreen>
 
     // Show Grid of all available genres
     return GridView.builder(
-      padding: const EdgeInsets.all(12),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        childAspectRatio: 2.4,
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount:
+            MediaQuery.sizeOf(context).width < 360 ||
+                MediaQuery.textScalerOf(context).scale(12) > 16
+            ? 1
+            : 2,
+        mainAxisExtent:
+            76 +
+            (MediaQuery.textScalerOf(context).scale(12) - 12).clamp(0.0, 36.0) *
+                2,
         crossAxisSpacing: 10,
         mainAxisSpacing: 10,
       ),
       itemCount: _genres.length,
       itemBuilder: (context, index) {
         final genre = _genres[index];
-        return InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: () => _loadGenreAnime(genre.genreId, genre.title),
-          child: Container(
-            decoration: BoxDecoration(
-              color: AppTheme.ytSurface,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppTheme.ytBorder, width: 0.7),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            child: Row(
-              children: [
-                const Icon(Icons.tag, color: AppTheme.ytRed, size: 20),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    genre.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 14,
-                      color: AppTheme.ytTextPrimary,
+        return Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(14),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => _loadGenreAnime(genre.genreId, genre.title),
+            child: Container(
+              decoration: BoxDecoration(
+                color: AppTheme.ytSurface,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppTheme.ytBorder, width: 0.8),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: AppTheme.ytChipBackground,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.label_rounded,
+                      color: Colors.white,
+                      size: 17,
                     ),
                   ),
-                ),
-                const Icon(
-                  Icons.arrow_forward_ios,
-                  size: 12,
-                  color: AppTheme.ytTextSecondary,
-                ),
-              ],
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      genre.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12,
+                        color: AppTheme.ytTextPrimary,
+                        height: 1.25,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         );

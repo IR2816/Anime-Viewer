@@ -1,12 +1,21 @@
 import 'package:flutter/material.dart';
+
+import '../utils/episode_order.dart';
+
 import 'package:cached_network_image/cached_network_image.dart';
+
 import '../models/anime_model.dart';
+import '../models/anime_provider.dart';
+import '../widgets/batch_detail_view.dart';
 import '../theme/app_theme.dart';
 import '../services/anime_api_service.dart';
 import '../services/storage_service.dart';
 import 'watch_screen.dart';
 import '../widgets/anime_video_card.dart';
+import '../widgets/genre_links.dart';
 import '../utils/image_helper.dart';
+import '../models/jikan_anime_info.dart';
+import '../widgets/jikan_info_modal.dart';
 
 class AnimeDetailScreen extends StatefulWidget {
   final AnimeItem item;
@@ -33,6 +42,8 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
   String _episodeSearchQuery = '';
   String _episodeFilter = 'all';
   bool _episodeDescending = false;
+  JikanAnimeInfo? _jikanInfo;
+  bool _isLoadingJikan = false;
 
   WatchHistoryItem? _historyFor(String episodeId) {
     for (final item in _storage.getHistory()) {
@@ -42,6 +53,43 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
       }
     }
     return null;
+  }
+
+  EpisodeItem? get _suggestedEpisode {
+    final episodes = episodesOldestFirst(_detail?.episodeList ?? []);
+    if (episodes.isEmpty) return null;
+    final byId = {for (final episode in episodes) episode.episodeId: episode};
+    for (final history in _storage.getHistory()) {
+      if (history.provider == widget.item.provider &&
+          history.animeId == widget.item.animeId &&
+          !history.isCompleted &&
+          history.watchedDurationSeconds > 0 &&
+          byId.containsKey(history.episodeId)) {
+        return byId[history.episodeId];
+      }
+    }
+    return episodes.firstWhere(
+      (episode) => _historyFor(episode.episodeId)?.isCompleted != true,
+      orElse: () => episodes.first,
+    );
+  }
+
+  Future<void> _openSuggestedEpisode() async {
+    final episode = _suggestedEpisode;
+    if (episode == null) return;
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => WatchScreen(
+          episodeSlug: episode.episodeId,
+          animeTitle: _detail?.title ?? widget.item.title,
+          poster: _detail?.poster ?? widget.item.poster,
+          animeSlug: widget.item.animeId,
+          provider: widget.item.provider,
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
   }
 
   String _formatWatchPosition(int seconds) {
@@ -212,7 +260,27 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
     _fetchDetail();
   }
 
+  Future<void> _fetchJikanInfo([String? customQuery]) async {
+    final query = customQuery ?? _detail?.title ?? widget.item.title;
+    if (query.trim().isEmpty) return;
+    setState(() => _isLoadingJikan = true);
+    try {
+      final info = await _apiService.findJikanInfoByTitle(query);
+      if (mounted) {
+        setState(() {
+          _jikanInfo = info;
+          _isLoadingJikan = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isLoadingJikan = false);
+      }
+    }
+  }
+
   String? get _explicitEpisodeId {
+    if (AnimeProviders.byId(widget.item.provider).downloadOnly) return null;
     final explicitValue = widget.item.directEpisodeId?.trim();
     return explicitValue == null || explicitValue.isEmpty
         ? null
@@ -242,8 +310,10 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
       if (mounted) {
         setState(() {
           _detail = data;
-          if (widget.autoPlayFirstEpisode && data.episodeList.isNotEmpty) {
-            _fallbackEpisodeId = data.episodeList.first.episodeId;
+          if (!AnimeProviders.byId(widget.item.provider).downloadOnly &&
+              widget.autoPlayFirstEpisode &&
+              data.episodeList.isNotEmpty) {
+            _fallbackEpisodeId = _suggestedEpisode?.episodeId;
           }
           _isLoading = false;
         });
@@ -272,6 +342,12 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (AnimeProviders.byId(widget.item.provider).downloadOnly &&
+        _detail != null &&
+        !_isLoading &&
+        _errorMessage == null) {
+      return BatchDetailView(item: widget.item, detail: _detail!);
+    }
     final directEpisodeId = _directEpisodeId;
     if (directEpisodeId != null) {
       final animeSlug = widget.item.animeId != directEpisodeId
@@ -341,6 +417,30 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(content: Text('Tautan disalin: ${widget.item.title}')),
               );
+            },
+          ),
+          IconButton(
+            tooltip: 'Informasi Resmi (MyAnimeList)',
+            icon: const Icon(Icons.info_outline_rounded),
+            color: _jikanInfo != null
+                ? AppTheme.brandCyan
+                : AppTheme.ytTextPrimary,
+            onPressed: () {
+              if (_jikanInfo != null) {
+                JikanInfoSheet.show(
+                  context,
+                  animeInfo: _jikanInfo!,
+                  activeProvider: widget.item.provider,
+                );
+              } else {
+                JikanSearchDialog.show(
+                  context,
+                  initialQuery: _detail?.title ?? widget.item.title,
+                  onSelected: (selected) {
+                    setState(() => _jikanInfo = selected);
+                  },
+                );
+              }
             },
           ),
         ],
@@ -526,38 +626,28 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                       SizedBox(
                         width: double.infinity,
                         child: ElevatedButton.icon(
-                          onPressed: () {
-                            if (_detail != null &&
-                                _detail!.episodeList.isNotEmpty) {
-                              // Open first episode
-                              final ep = _detail!.episodeList.first;
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => WatchScreen(
-                                    episodeSlug: ep.episodeId,
-                                    animeTitle: _detail!.title,
-                                    poster: _detail!.poster,
-                                    animeSlug: widget.item.animeId,
-                                    provider: widget.item.provider,
-                                  ),
-                                ),
-                              );
-                            } else {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'Belum ada episode yang tersedia',
-                                  ),
-                                ),
-                              );
-                            }
-                          },
-                          icon: const Icon(Icons.play_arrow, size: 24),
-                          label: const Text(
-                            'Mulai Tonton Sekarang',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
+                          onPressed: _suggestedEpisode == null
+                              ? null
+                              : _openSuggestedEpisode,
+                          icon: const Icon(Icons.play_arrow_rounded, size: 24),
+                          label: Text(
+                            _suggestedEpisode == null
+                                ? 'Episode belum tersedia'
+                                : _historyFor(
+                                            _suggestedEpisode!.episodeId,
+                                          )?.watchedDurationSeconds !=
+                                          null &&
+                                      _historyFor(
+                                            _suggestedEpisode!.episodeId,
+                                          )!.watchedDurationSeconds >
+                                          0 &&
+                                      !_historyFor(
+                                        _suggestedEpisode!.episodeId,
+                                      )!.isCompleted
+                                ? 'Lanjut menonton'
+                                : 'Mulai menonton',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
                               fontSize: 15,
                             ),
                           ),
@@ -573,6 +663,17 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                       ),
                       const SizedBox(height: 12),
 
+                      if (_suggestedEpisode != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Text(
+                            _suggestedEpisode!.title,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.ytTextSecondary,
+                            ),
+                          ),
+                        ),
                       // Quick Action Row (Koleksi, Tonton Nanti, Share)
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -610,6 +711,42 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                                   ),
                                 ),
                               );
+                            },
+                          ),
+                          _buildButtonAction(
+                            icon: Icons.menu_book_rounded,
+                            label: 'Info MAL',
+                            isActive: _jikanInfo != null,
+                            onTap: () async {
+                              if (_jikanInfo != null) {
+                                JikanInfoSheet.show(
+                                  context,
+                                  animeInfo: _jikanInfo!,
+                                  activeProvider: widget.item.provider,
+                                );
+                              } else {
+                                if (!_isLoadingJikan) {
+                                  await _fetchJikanInfo();
+                                  if (!context.mounted) return;
+                                  if (_jikanInfo != null) {
+                                    JikanInfoSheet.show(
+                                      context,
+                                      animeInfo: _jikanInfo!,
+                                      activeProvider: widget.item.provider,
+                                    );
+                                    return;
+                                  }
+                                }
+                                if (!context.mounted) return;
+                                JikanSearchDialog.show(
+                                  context,
+                                  initialQuery:
+                                      _detail?.title ?? widget.item.title,
+                                  onSelected: (selected) {
+                                    setState(() => _jikanInfo = selected);
+                                  },
+                                );
+                              }
                             },
                           ),
                         ],
@@ -677,6 +814,30 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
                       ),
                       const SizedBox(height: 16),
 
+                      // Jikan MyAnimeList Information Card (shown once loaded or searched)
+                      if (_jikanInfo != null) ...[
+                        JikanAnimeInfoCard(
+                          animeInfo: _jikanInfo,
+                          isLoading: _isLoadingJikan,
+                          activeProvider: widget.item.provider,
+                          onSearchAnother: () {
+                            JikanSearchDialog.show(
+                              context,
+                              initialQuery: _detail?.title ?? widget.item.title,
+                              onSelected: (selected) {
+                                setState(() => _jikanInfo = selected);
+                              },
+                            );
+                          },
+                          onViewDetails: () => JikanInfoSheet.show(
+                            context,
+                            animeInfo: _jikanInfo!,
+                            activeProvider: widget.item.provider,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+
                       // Synopsis Section
                       const Text(
                         'Sinopsis',
@@ -701,32 +862,9 @@ class _AnimeDetailScreenState extends State<AnimeDetailScreen> {
 
                       // Genres List
                       if (_detail != null && _detail!.genres.isNotEmpty) ...[
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: _detail!.genres.map((g) {
-                            return Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppTheme.ytSurfaceElevated,
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                  color: AppTheme.ytBorder,
-                                  width: 0.5,
-                                ),
-                              ),
-                              child: Text(
-                                g,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppTheme.ytTextPrimary,
-                                ),
-                              ),
-                            );
-                          }).toList(),
+                        GenreLinks(
+                          genres: _detail!.genres,
+                          provider: widget.item.provider,
                         ),
                         const SizedBox(height: 20),
                       ],
