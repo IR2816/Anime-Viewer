@@ -66,6 +66,7 @@ class FeaturedAnime extends StatelessWidget {
                       ),
                       fadeInDuration: ImageHelper.fadeDuration(context),
                       imageUrl: ImageHelper.getProxiedUrl(item.poster),
+                      httpHeaders: ImageHelper.httpHeadersForUrl(item.poster),
                       fit: BoxFit.cover,
                       width: double.infinity,
                       height: bannerHeight,
@@ -224,8 +225,8 @@ class FeaturedAnime extends StatelessWidget {
                       FilledButton.icon(
                         onPressed: () => _open(context),
                         style: FilledButton.styleFrom(
-                          backgroundColor: Colors.white,
-                          foregroundColor: Colors.black,
+                          backgroundColor: AppTheme.ytRed,
+                          foregroundColor: Colors.white,
                           minimumSize: const Size(48, 46),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),

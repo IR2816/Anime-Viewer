@@ -202,7 +202,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       setState(() {
         _ongoingList = result['primary'] ?? [];
         _completedList = result['secondary'] ?? [];
-        _shortsList = result['featured'] ?? [];
+        final rawFeatured = result['featured'] ?? [];
+        final featuredWithPoster = rawFeatured
+            .where((item) => item.poster.trim().isNotEmpty)
+            .toList();
+        if (featuredWithPoster.isNotEmpty) {
+          _shortsList = featuredWithPoster;
+        } else {
+          final fallbackWithPoster = [
+            ..._ongoingList,
+            ..._completedList,
+          ].where((item) => item.poster.trim().isNotEmpty).take(10).toList();
+          _shortsList = fallbackWithPoster.isNotEmpty
+              ? fallbackWithPoster
+              : rawFeatured;
+        }
         _applyFilter(_selectedCategory);
         _visibleItemCount = _restoredVisibleItemCount.clamp(
           _pageRevealSize,

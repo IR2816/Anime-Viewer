@@ -109,27 +109,57 @@ class YtHeader extends StatelessWidget implements PreferredSizeWidget {
                                         ),
                                       ),
                                       const SizedBox(height: 2),
-                                      Row(
-                                        children: [
-                                          Flexible(
-                                            child: Text(
-                                              provider.name,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                fontSize: 11,
-                                                fontWeight: FontWeight.w600,
-                                                color: AppTheme.ytRed,
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 7,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: AppTheme.ytRed.withValues(
+                                            alpha: 0.14,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                          border: Border.all(
+                                            color: AppTheme.ytRed.withValues(
+                                              alpha: 0.3,
+                                            ),
+                                            width: 0.6,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Container(
+                                              width: 5,
+                                              height: 5,
+                                              decoration: const BoxDecoration(
+                                                color: AppTheme.success,
+                                                shape: BoxShape.circle,
                                               ),
                                             ),
-                                          ),
-                                          const SizedBox(width: 2),
-                                          const Icon(
-                                            Icons.keyboard_arrow_down_rounded,
-                                            size: 15,
-                                            color: AppTheme.ytRed,
-                                          ),
-                                        ],
+                                            const SizedBox(width: 4),
+                                            Flexible(
+                                              child: Text(
+                                                provider.name,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: AppTheme.ytTextPrimary,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 2),
+                                            const Icon(
+                                              Icons.keyboard_arrow_down_rounded,
+                                              size: 13,
+                                              color: AppTheme.ytRed,
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ],
                                   ),

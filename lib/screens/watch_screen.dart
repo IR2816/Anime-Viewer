@@ -68,6 +68,7 @@ class _WatchScreenState extends State<WatchScreen> with WidgetsBindingObserver {
   bool _sleepAfterEpisode = false;
   int _pauseSignal = 0;
   List<LocalSubtitleCue> _localSubtitles = const [];
+  int _episodeRangeIndex = -1;
 
   @override
   void initState() {
@@ -1975,135 +1976,9 @@ class _WatchScreenState extends State<WatchScreen> with WidgetsBindingObserver {
                         ),
                         const SizedBox(height: 16),
 
-                        // Episode Selector Shelf (Horizontal pills)
+                        // Episode Selector Panel (Chunked grid + full modal sheet)
                         if (_availableEpisodes.isNotEmpty) ...[
-                          Row(
-                            children: [
-                              const Text(
-                                'Episode lainnya',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.bold,
-                                  color: AppTheme.ytTextPrimary,
-                                ),
-                              ),
-                              const Spacer(),
-                              if (_nextEpisode != null)
-                                TextButton.icon(
-                                  onPressed: () => _openEpisode(_nextEpisode!),
-                                  icon: const Icon(Icons.skip_next, size: 18),
-                                  label: const Text('Berikutnya'),
-                                ),
-                              Text(
-                                '${_availableEpisodes.length} Episode',
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppTheme.ytTextSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                          SwitchListTile.adaptive(
-                            contentPadding: EdgeInsets.zero,
-                            dense: true,
-                            value: _storage.getAutoplayNext(),
-                            activeTrackColor: AppTheme.ytRed,
-                            title: const Text(
-                              'Putar episode berikutnya otomatis',
-                              style: TextStyle(
-                                color: AppTheme.ytTextSecondary,
-                                fontSize: 12,
-                              ),
-                            ),
-                            onChanged: (value) async {
-                              await _storage.setAutoplayNext(value);
-                              if (mounted) setState(() {});
-                            },
-                          ),
-                          const SizedBox(height: 10),
-                          SizedBox(
-                            height: 42,
-                            child: ListView.builder(
-                              scrollDirection: Axis.horizontal,
-                              itemCount: _availableEpisodes.length,
-                              itemBuilder: (context, index) {
-                                final ep = _availableEpisodes[index];
-                                final isCurrent =
-                                    ep.episodeId == widget.episodeSlug;
-                                final watched = _storage.getHistory().where(
-                                  (item) =>
-                                      item.episodeId == ep.episodeId &&
-                                      item.provider == widget.provider,
-                                );
-                                final history = watched.isEmpty
-                                    ? null
-                                    : watched.first;
-
-                                return Container(
-                                  margin: const EdgeInsets.only(right: 8),
-                                  child: InkWell(
-                                    borderRadius: BorderRadius.circular(8),
-                                    onTap: () {
-                                      if (!isCurrent) _openEpisode(ep);
-                                    },
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 14,
-                                        vertical: 8,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: isCurrent
-                                            ? AppTheme.ytRed
-                                            : AppTheme.ytSurfaceElevated,
-                                        borderRadius: BorderRadius.circular(8),
-                                        border: Border.all(
-                                          color: isCurrent
-                                              ? AppTheme.ytRed
-                                              : AppTheme.ytBorder,
-                                          width: 0.5,
-                                        ),
-                                      ),
-                                      child: Center(
-                                        child: Row(
-                                          children: [
-                                            if (history != null) ...[
-                                              Tooltip(
-                                                message: history.isCompleted
-                                                    ? 'Sudah ditonton'
-                                                    : 'Belum selesai ditonton',
-                                                child: Icon(
-                                                  history.isCompleted
-                                                      ? Icons.check_circle
-                                                      : Icons.schedule_rounded,
-                                                  size: 13,
-                                                  color: history.isCompleted
-                                                      ? Colors.greenAccent
-                                                      : Colors.orangeAccent,
-                                                ),
-                                              ),
-                                              const SizedBox(width: 5),
-                                            ],
-                                            Text(
-                                              ep.eps != null
-                                                  ? 'Ep ${ep.eps}'
-                                                  : ep.title,
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.bold,
-                                                color: isCurrent
-                                                    ? Colors.white
-                                                    : AppTheme.ytTextPrimary,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
+                          _buildEpisodeSelectorPanel(context),
                           const SizedBox(height: 20),
                         ],
 
@@ -2199,6 +2074,537 @@ class _WatchScreenState extends State<WatchScreen> with WidgetsBindingObserver {
         ),
       ),
     );
+  }
+
+  String _episodeShortLabel(EpisodeItem ep, int fallbackIndex) {
+    final eps = ep.eps;
+    if (eps != null && eps > 0) {
+      return '$eps';
+    }
+    final match = RegExp(
+      r'(?:episode|eps?|#)\s*(\d+(?:\.\d+)?)',
+      caseSensitive: false,
+    ).firstMatch(ep.title);
+    if (match != null) return match.group(1)!;
+    final slugMatch = RegExp(
+      r'(?:episode|eps?)[-_](\d+(?:\.\d+)?)',
+      caseSensitive: false,
+    ).firstMatch(ep.episodeId);
+    if (slugMatch != null) return slugMatch.group(1)!;
+    return '${fallbackIndex + 1}';
+  }
+
+  Widget _buildEpisodeSelectorPanel(BuildContext context) {
+    final episodes = _availableEpisodes;
+    const chunkSize = 20;
+    final totalChunks = (episodes.length / chunkSize).ceil();
+    final currentIndex = episodes.indexWhere(
+      (ep) => ep.episodeId == widget.episodeSlug,
+    );
+    final defaultChunk = currentIndex >= 0 ? (currentIndex ~/ chunkSize) : 0;
+    final activeChunk =
+        (_episodeRangeIndex >= 0 && _episodeRangeIndex < totalChunks)
+        ? _episodeRangeIndex
+        : defaultChunk;
+    final start = activeChunk * chunkSize;
+    final end = (start + chunkSize).clamp(0, episodes.length);
+    final visible = episodes.sublist(start, end);
+
+    final historyByEpisode = <String, WatchHistoryItem>{
+      for (final item in _storage.getHistory())
+        if (item.provider == widget.provider) item.episodeId: item,
+    };
+
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final columns = screenWidth < 340
+        ? 4
+        : screenWidth < 520
+        ? 5
+        : 6;
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+      decoration: BoxDecoration(
+        color: AppTheme.ytSurface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppTheme.ytBorder, width: 0.7),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Episode lainnya',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.ytTextPrimary,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: AppTheme.ytChipBackground,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: AppTheme.ytBorder, width: 0.6),
+                ),
+                child: Text(
+                  '${episodes.length} Ep',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: AppTheme.ytTextSecondary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: AppTheme.brandCyan,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(48, 36),
+                ),
+                onPressed: () => _showAllEpisodesSheet(context, episodes),
+                child: const Text(
+                  'Semua',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () async {
+                    final nextValue = !_storage.getAutoplayNext();
+                    await _storage.setAutoplayNext(nextValue);
+                    if (mounted) setState(() {});
+                  },
+                  child: Row(
+                    children: [
+                      Switch.adaptive(
+                        value: _storage.getAutoplayNext(),
+                        activeTrackColor: AppTheme.ytRed,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        onChanged: (value) async {
+                          await _storage.setAutoplayNext(value);
+                          if (mounted) setState(() {});
+                        },
+                      ),
+                      const SizedBox(width: 4),
+                      const Flexible(
+                        child: Text(
+                          'Autoplay berikutnya',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: AppTheme.ytTextSecondary,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (_nextEpisode != null)
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppTheme.ytRed,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(48, 36),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  onPressed: () => _openEpisode(_nextEpisode!),
+                  icon: const Icon(Icons.skip_next_rounded, size: 17),
+                  label: const Text(
+                    'Berikutnya',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                  ),
+                ),
+            ],
+          ),
+          if (totalChunks > 1) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              height: 34,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: totalChunks,
+                separatorBuilder: (_, _) => const SizedBox(width: 6),
+                itemBuilder: (context, idx) {
+                  final from = idx * chunkSize + 1;
+                  final to = ((idx + 1) * chunkSize).clamp(1, episodes.length);
+                  final selected = idx == activeChunk;
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: () => setState(() => _episodeRangeIndex = idx),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? AppTheme.ytRed.withValues(alpha: 0.16)
+                            : AppTheme.ytChipBackground,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: selected ? AppTheme.ytRed : AppTheme.ytBorder,
+                          width: 0.7,
+                        ),
+                      ),
+                      child: Text(
+                        '$from–$to',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: selected
+                              ? FontWeight.w800
+                              : FontWeight.w600,
+                          color: selected
+                              ? AppTheme.ytRed
+                              : AppTheme.ytTextSecondary,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: visible.length,
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              crossAxisSpacing: 8,
+              mainAxisSpacing: 8,
+              childAspectRatio: 1.38,
+            ),
+            itemBuilder: (context, localIndex) {
+              final globalIndex = start + localIndex;
+              final ep = visible[localIndex];
+              final isCurrent = ep.episodeId == widget.episodeSlug;
+              final history = historyByEpisode[ep.episodeId];
+              final isCompleted = history?.isCompleted == true;
+              final label = _episodeShortLabel(ep, globalIndex);
+
+              final borderColor = isCurrent
+                  ? AppTheme.ytRed
+                  : isCompleted
+                  ? AppTheme.success.withValues(alpha: 0.55)
+                  : history != null
+                  ? AppTheme.brandGold.withValues(alpha: 0.55)
+                  : AppTheme.ytBorder;
+
+              return Tooltip(
+                message: isCurrent
+                    ? 'Sedang diputar: ${ep.title}'
+                    : isCompleted
+                    ? 'Selesai ditonton: ${ep.title}'
+                    : history != null
+                    ? 'Belum selesai: ${ep.title}'
+                    : ep.title,
+                child: Material(
+                  color: isCurrent
+                      ? AppTheme.ytRed
+                      : AppTheme.ytSurfaceElevated,
+                  borderRadius: BorderRadius.circular(11),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () {
+                      if (!isCurrent) _openEpisode(ep);
+                    },
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(
+                          color: borderColor,
+                          width: isCurrent ? 1.1 : 0.7,
+                        ),
+                      ),
+                      child: Stack(
+                        children: [
+                          Center(
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (isCurrent) ...[
+                                  const Icon(
+                                    Icons.play_arrow_rounded,
+                                    size: 13,
+                                    color: Colors.white,
+                                  ),
+                                  const SizedBox(width: 1),
+                                ],
+                                Flexible(
+                                  child: Text(
+                                    label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: isCurrent
+                                          ? FontWeight.w900
+                                          : FontWeight.w700,
+                                      color: isCurrent
+                                          ? Colors.white
+                                          : AppTheme.ytTextPrimary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (!isCurrent && history != null)
+                            Positioned(
+                              top: 4,
+                              right: 4,
+                              child: Icon(
+                                isCompleted
+                                    ? Icons.check_circle_rounded
+                                    : Icons.schedule_rounded,
+                                size: 11,
+                                color: isCompleted
+                                    ? AppTheme.success
+                                    : AppTheme.brandGold,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showAllEpisodesSheet(
+    BuildContext context,
+    List<EpisodeItem> episodes,
+  ) async {
+    final searchController = TextEditingController();
+    var ascending = true;
+    final historyByEpisode = <String, WatchHistoryItem>{
+      for (final item in _storage.getHistory())
+        if (item.provider == widget.provider) item.episodeId: item,
+    };
+
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        backgroundColor: AppTheme.ytBackground,
+        builder: (sheetContext) => StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            final q = searchController.text.trim().toLowerCase();
+            final indexed = <({int idx, EpisodeItem ep})>[
+              for (var i = 0; i < episodes.length; i++)
+                if (q.isEmpty ||
+                    episodes[i].title.toLowerCase().contains(q) ||
+                    (episodes[i].eps?.toString().contains(q) ?? false) ||
+                    '${i + 1}'.contains(q))
+                  (idx: i, ep: episodes[i]),
+            ];
+            if (!ascending) {
+              indexed.sort((a, b) => b.idx.compareTo(a.idx));
+            }
+            return DraggableScrollableSheet(
+              initialChildSize: 0.72,
+              minChildSize: 0.45,
+              maxChildSize: 0.94,
+              expand: false,
+              builder: (_, scrollController) => Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 12, 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Semua Episode (${episodes.length})',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w800,
+                              color: AppTheme.ytTextPrimary,
+                            ),
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () =>
+                              setSheetState(() => ascending = !ascending),
+                          icon: const Icon(Icons.swap_vert_rounded, size: 18),
+                          label: Text(ascending ? 'Urut' : 'Terbaru'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                    child: TextField(
+                      controller: searchController,
+                      onChanged: (_) => setSheetState(() {}),
+                      decoration: InputDecoration(
+                        hintText: 'Cari nomor atau judul episode...',
+                        prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                        suffixIcon: searchController.text.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear_rounded, size: 18),
+                                onPressed: () {
+                                  searchController.clear();
+                                  setSheetState(() {});
+                                },
+                              )
+                            : null,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: ListView.separated(
+                      controller: scrollController,
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                      itemCount: indexed.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 6),
+                      itemBuilder: (_, i) {
+                        final entry = indexed[i];
+                        final ep = entry.ep;
+                        final isCurrent = ep.episodeId == widget.episodeSlug;
+                        final history = historyByEpisode[ep.episodeId];
+                        final isCompleted = history?.isCompleted == true;
+                        return ListTile(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            side: BorderSide(
+                              color: isCurrent
+                                  ? AppTheme.ytRed
+                                  : AppTheme.ytBorder,
+                              width: isCurrent ? 1 : 0.6,
+                            ),
+                          ),
+                          tileColor: isCurrent
+                              ? AppTheme.ytRed.withValues(alpha: 0.14)
+                              : AppTheme.ytSurface,
+                          leading: Container(
+                            width: 40,
+                            height: 40,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: isCurrent
+                                  ? AppTheme.ytRed
+                                  : AppTheme.ytSurfaceElevated,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              _episodeShortLabel(ep, entry.idx),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: isCurrent
+                                    ? Colors.white
+                                    : AppTheme.ytTextPrimary,
+                              ),
+                            ),
+                          ),
+                          title: Text(
+                            ep.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: isCurrent
+                                  ? FontWeight.w800
+                                  : FontWeight.w600,
+                              color: isCurrent
+                                  ? AppTheme.ytRed
+                                  : AppTheme.ytTextPrimary,
+                            ),
+                          ),
+                          subtitle: isCurrent
+                              ? const Text(
+                                  'Sedang diputar',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: AppTheme.ytRed,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                )
+                              : isCompleted
+                              ? const Text(
+                                  'Selesai ditonton',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: AppTheme.success,
+                                  ),
+                                )
+                              : history != null
+                              ? const Text(
+                                  'Belum selesai',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: AppTheme.brandGold,
+                                  ),
+                                )
+                              : null,
+                          trailing: isCurrent
+                              ? const Icon(
+                                  Icons.equalizer_rounded,
+                                  color: AppTheme.ytRed,
+                                )
+                              : isCompleted
+                              ? const Icon(
+                                  Icons.check_circle_rounded,
+                                  color: AppTheme.success,
+                                  size: 20,
+                                )
+                              : history != null
+                              ? const Icon(
+                                  Icons.schedule_rounded,
+                                  color: AppTheme.brandGold,
+                                  size: 20,
+                                )
+                              : const Icon(
+                                  Icons.play_circle_outline_rounded,
+                                  color: AppTheme.ytTextSecondary,
+                                ),
+                          onTap: () {
+                            Navigator.pop(sheetContext);
+                            if (!isCurrent) _openEpisode(ep);
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      );
+    } finally {
+      searchController.dispose();
+    }
   }
 }
 

@@ -472,6 +472,11 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
                   ?.runJavaScript(PlayerNavigationGuard.hardeningScript)
                   .catchError((_) {});
               _webController
+                  ?.runJavaScript(
+                    PlayerNavigationGuard.responsiveViewportScript,
+                  )
+                  .catchError((_) {});
+              _webController
                   ?.runJavaScript(PlayerNavigationGuard.fullscreenBridgeScript)
                   .catchError((_) {});
               _webController
@@ -784,6 +789,17 @@ class _VideoPlayerEmbedState extends State<VideoPlayerEmbed> {
       serverName: widget.currentServerName ?? 'Server',
       locked: _controlsLocked,
       blockedPopups: _blockedNavigationCount,
+      isLandscape: _webLandscapeFullscreen,
+      onToggleLandscape:
+          kIsWeb ||
+              (defaultTargetPlatform != TargetPlatform.android &&
+                  defaultTargetPlatform != TargetPlatform.iOS)
+          ? null
+          : () {
+              final next = !_webLandscapeFullscreen;
+              setState(() => _webLandscapeFullscreen = next);
+              _handleWebFullscreenMessage(next ? 'enter' : 'exit');
+            },
       onSelectServer: _showServerSheet,
       onToggleLock: () => setState(() => _controlsLocked = !_controlsLocked),
       child: _buildPlayerArea(hasUrl),

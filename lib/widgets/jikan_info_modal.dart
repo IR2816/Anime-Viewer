@@ -138,21 +138,36 @@ class _JikanInfoSheetState extends State<JikanInfoSheet> {
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
+                        horizontal: 9,
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF2E51A2), // MAL brand blue
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: const Text(
-                        'MAL INFO',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 0.5,
+                        color: const Color(0xFF2E51A2).withValues(alpha: 0.22),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: const Color(0xFF5B8DEF).withValues(alpha: 0.5),
+                          width: 0.8,
                         ),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.menu_book_rounded,
+                            size: 11,
+                            color: Color(0xFF8AB4F8),
+                          ),
+                          SizedBox(width: 4),
+                          Text(
+                            'MYANIMELIST',
+                            style: TextStyle(
+                              color: Color(0xFFDBEAFE),
+                              fontSize: 9,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.6,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -829,16 +844,16 @@ class JikanAnimeInfoCard extends StatelessWidget {
       margin: const EdgeInsets.symmetric(vertical: 8),
       decoration: BoxDecoration(
         color: AppTheme.ytSurface,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: AppTheme.brandPurple.withValues(alpha: 0.35),
+          color: const Color(0xFF5B8DEF).withValues(alpha: 0.35),
           width: 0.8,
         ),
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(18),
           onTap:
               onViewDetails ??
               () => JikanInfoSheet.show(
@@ -848,28 +863,33 @@ class JikanAnimeInfoCard extends StatelessWidget {
                 onWatchOnProvider: onWatchOnProvider,
               ),
           child: Padding(
-            padding: const EdgeInsets.all(13),
+            padding: const EdgeInsets.all(14),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Top row with MAL badge and score
+                // Top row with MAL pill and score
                 Row(
                   children: [
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
+                        horizontal: 8,
                         vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF2E51A2),
-                        borderRadius: BorderRadius.circular(5),
+                        color: const Color(0xFF2E51A2).withValues(alpha: 0.22),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: const Color(0xFF5B8DEF).withValues(alpha: 0.5),
+                          width: 0.7,
+                        ),
                       ),
                       child: const Text(
                         'MAL',
                         style: TextStyle(
-                          color: Colors.white,
+                          color: Color(0xFFDBEAFE),
                           fontSize: 9,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.5,
                         ),
                       ),
                     ),
@@ -1123,12 +1143,40 @@ class _JikanSearchDialogState extends State<JikanSearchDialog> {
                       )
                     : _error != null
                     ? Center(
-                        child: Text(
-                          _error!,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: AppTheme.ytTextSecondary,
-                            fontSize: 12,
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.cloud_off_rounded,
+                                size: 32,
+                                color: AppTheme.ytTextTertiary,
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                _error!,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  color: AppTheme.ytTextSecondary,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              FilledButton.icon(
+                                onPressed: () =>
+                                    _performSearch(_controller.text),
+                                icon: const Icon(
+                                  Icons.refresh_rounded,
+                                  size: 16,
+                                ),
+                                label: const Text('Coba Lagi'),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: AppTheme.ytRed,
+                                  minimumSize: const Size(48, 40),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       )

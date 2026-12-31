@@ -54,6 +54,71 @@ abstract final class PlayerNavigationGuard {
 })();
 ''';
 
+  /// Memastikan halaman embed player pihak ketiga pas dengan layar mobile
+  /// agar bar kontrol (seperti tombol fullscreen di kanan) tidak terpotong.
+  static const String responsiveViewportScript = r'''
+(() => {
+  if (window.__animeTubeResponsiveInstalled) return;
+  window.__animeTubeResponsiveInstalled = true;
+  try {
+    let meta = document.querySelector('meta[name="viewport"]');
+    if (!meta) {
+      meta = document.createElement('meta');
+      meta.name = 'viewport';
+      document.head && document.head.appendChild(meta);
+    }
+    if (meta) {
+      meta.setAttribute(
+        'content',
+        'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no'
+      );
+    }
+    const style = document.createElement('style');
+    style.id = '__animeTubeResponsiveStyle';
+    style.textContent = `
+      html, body {
+        margin: 0 !important;
+        padding: 0 !important;
+        width: 100% !important;
+        height: 100% !important;
+        overflow: hidden !important;
+        background: #000 !important;
+      }
+      *, *::before, *::after {
+        box-sizing: border-box !important;
+      }
+      video, iframe {
+        max-width: 100% !important;
+        max-height: 100% !important;
+      }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+  } catch (_) {}
+  const fitControls = () => {
+    try {
+      const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+      if (vw <= 0) return;
+      const candidates = document.querySelectorAll(
+        '[class*="control"], [class*="toolbar"], [class*="plyr__controls"], [class*="vjs-control-bar"], [class*="jw-controlbar"]'
+      );
+      for (const el of candidates) {
+        if (!(el instanceof HTMLElement)) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.width <= vw + 2 && el.scrollWidth <= vw + 2) continue;
+        const wide = Math.max(rect.width, el.scrollWidth);
+        const scale = Math.max(0.62, Math.min(1, (vw - 8) / wide));
+        el.style.maxWidth = '100vw';
+        el.style.zoom = String(scale);
+      }
+    } catch (_) {}
+  };
+  fitControls();
+  setTimeout(fitControls, 600);
+  setTimeout(fitControls, 1500);
+  window.addEventListener('resize', fitControls);
+})();
+''';
+
   static const String fullscreenBridgeScript = r'''
 (() => {
   if (window.__animeTubeFullscreenBridgeInstalled) return;

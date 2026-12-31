@@ -1264,11 +1264,27 @@ class AnimeApiService extends ChangeNotifier {
         if (map == null) return episode;
         return {
           ...map,
-          'title': map['title'] ?? map['name'] ?? 'Episode',
+          'title':
+              map['title'] ??
+              map['eps_title'] ??
+              map['episode_title'] ??
+              map['name'] ??
+              'Episode',
+          'slug':
+              map['slug'] ??
+              map['eps_slug'] ??
+              map['episode_slug'] ??
+              map['episodeId'] ??
+              map['id'],
           'eps': map['eps'] ?? map['episode'] ?? map['num'],
           'href': map['href'] ?? map['url'] ?? map['link'],
         };
       }).toList();
+      if (normalized['episodes'] is List &&
+          normalized['totalEpisodes'] == null) {
+        final count = rawEpisodes.length;
+        if (count > 0) normalized['totalEpisodes'] = '$count';
+      }
     }
 
     final rawRecommendations =
@@ -1385,7 +1401,22 @@ class AnimeApiService extends ChangeNotifier {
         ? rawEpisodes.map((episode) {
             final map = _asStringMap(episode);
             if (map == null) return episode;
-            return {...map, 'href': map['href'] ?? map['url'] ?? map['link']};
+            return {
+              ...map,
+              'title':
+                  map['title'] ??
+                  map['eps_title'] ??
+                  map['episode_title'] ??
+                  map['name'] ??
+                  'Episode',
+              'slug':
+                  map['slug'] ??
+                  map['eps_slug'] ??
+                  map['episode_slug'] ??
+                  map['episodeId'] ??
+                  map['id'],
+              'href': map['href'] ?? map['url'] ?? map['link'],
+            };
           }).toList()
         : const <dynamic>[];
 
@@ -2244,6 +2275,56 @@ class AnimeApiService extends ChangeNotifier {
       }
       return list;
     }
+    return parseDonghuaHomeResponse(json);
+  }
+
+  @visibleForTesting
+  List<AnimeItem> parseDonghuaHomeResponse(dynamic json) {
+    final result = <AnimeItem>[];
+    final seen = <String>{};
+
+    void addItems(dynamic rawList) {
+      if (rawList is! List) return;
+      for (final rawItem in rawList) {
+        final map = _asStringMap(rawItem);
+        if (map == null || !_looksLikeAnime(map)) continue;
+        final normalized = Map<String, dynamic>.from(map);
+        final currentEp = normalized['current_episode']?.toString().trim();
+        if (currentEp != null &&
+            currentEp.isNotEmpty &&
+            normalized['episodes'] == null) {
+          normalized['episodes'] = currentEp.replaceFirst(
+            RegExp(r'^ep\.?\s*', caseSensitive: false),
+            '',
+          );
+        }
+        final href = normalized['href']?.toString().toLowerCase() ?? '';
+        final slug = normalized['slug']?.toString().trim() ?? '';
+        if (href.contains('/episode/') && slug.isNotEmpty) {
+          normalized['directEpisodeId'] = slug;
+          final seriesSlug = slug
+              .replaceFirst(
+                RegExp(r'-episode-\d+.*$', caseSensitive: false),
+                '',
+              )
+              .trim();
+          if (seriesSlug.isNotEmpty && seriesSlug != slug) {
+            normalized['slug'] = seriesSlug;
+          }
+        }
+        final item = AnimeItem.fromJson(normalized, provider: 'donghua');
+        if (item.animeId.isEmpty) continue;
+        if (seen.add('${item.provider}::${item.animeId}')) {
+          result.add(item);
+        }
+      }
+    }
+
+    if (json is Map) {
+      addItems(json['latest_release']);
+      addItems(json['completed_donghua']);
+    }
+    if (result.isNotEmpty) return result;
     return parseProviderAnimeList(json, provider: 'donghua');
   }
 
@@ -2271,8 +2352,54 @@ class AnimeApiService extends ChangeNotifier {
       '/anime/donghua/detail/$clean',
       forceRefresh: forceRefresh,
     );
-    final data = json['data'] ?? {};
-    return AnimeDetail.fromJson(data, slug, provider: 'donghua');
+    return parseDonghuaDetailResponse(json, slug);
+  }
+
+  @visibleForTesting
+  AnimeDetail parseDonghuaDetailResponse(dynamic json, String slug) {
+    final root = _asStringMap(json);
+    if (root == null) {
+      throw const AnimeApiException('Format detail donghua tidak dikenali.');
+    }
+    final payload = _asStringMap(root['data']) ?? root;
+    final normalized = Map<String, dynamic>.from(payload);
+    normalized['japaneseTitle'] ??= normalized['alter_title'];
+    normalized['score'] ??= normalized['rating'];
+    normalized['totalEpisodes'] ??= normalized['episodes_count'];
+    normalized['releaseDate'] ??= normalized['released'];
+
+    final rawGenres = normalized['genreList'] ?? normalized['genres'];
+    if (rawGenres is List) {
+      normalized['genreList'] = rawGenres.map((genre) {
+        final map = _asStringMap(genre);
+        if (map == null) return genre;
+        return {'title': map['title'] ?? map['name'] ?? ''};
+      }).toList();
+    }
+
+    final rawEpisodes =
+        normalized['episodeList'] ??
+        normalized['episodes_list'] ??
+        normalized['episodes'];
+    if (rawEpisodes is List) {
+      normalized['episodeList'] = rawEpisodes.map((episode) {
+        final map = _asStringMap(episode);
+        if (map == null) return episode;
+        return {
+          ...map,
+          'title': map['title'] ?? map['episode'] ?? map['name'] ?? 'Episode',
+          'slug': map['slug'] ?? map['episodeId'] ?? map['id'],
+        };
+      }).toList();
+    }
+
+    final rawRecs =
+        normalized['recommendedAnimeList'] ?? normalized['recommendations'];
+    if (rawRecs is List) {
+      normalized['recommendedAnimeList'] = rawRecs;
+    }
+
+    return AnimeDetail.fromJson(normalized, slug, provider: 'donghua');
   }
 
   Future<EpisodeStreamData> getDonghuaEpisode(
@@ -2284,8 +2411,108 @@ class AnimeApiService extends ChangeNotifier {
       '/anime/donghua/episode/$clean',
       forceRefresh: forceRefresh,
     );
-    final data = json['data'] ?? {};
-    return EpisodeStreamData.fromJson(data, slug, provider: 'donghua');
+    return parseDonghuaEpisodeResponse(json, slug);
+  }
+
+  @visibleForTesting
+  EpisodeStreamData parseDonghuaEpisodeResponse(dynamic json, String slug) {
+    final root = _asStringMap(json);
+    if (root == null) {
+      throw const AnimeApiException('Format episode donghua tidak dikenali.');
+    }
+    final payload = _asStringMap(root['data']) ?? root;
+    final streaming = _asStringMap(payload['streaming']);
+    final mainUrlMap = _asStringMap(streaming?['main_url']);
+    final mainUrl = mainUrlMap?['url']?.toString().trim();
+
+    final serverList = <Map<String, dynamic>>[];
+    final rawServers = streaming?['servers'];
+    if (rawServers is List) {
+      for (final rawServer in rawServers) {
+        final server = _asStringMap(rawServer);
+        final url = server?['url']?.toString().trim();
+        if (server == null || url == null || url.isEmpty) continue;
+        serverList.add({
+          'title': server['name']?.toString() ?? 'Server',
+          'serverId': '',
+          'url': url,
+        });
+      }
+    }
+
+    final defaultUrl =
+        payload['defaultStreamingUrl']?.toString() ??
+        (mainUrl != null && mainUrl.isNotEmpty
+            ? mainUrl
+            : serverList
+                  .map((server) => server['url']?.toString())
+                  .whereType<String>()
+                  .firstOrNull);
+
+    if (serverList.isEmpty && defaultUrl != null && defaultUrl.isNotEmpty) {
+      serverList.add({
+        'title': mainUrlMap?['name']?.toString() ?? 'Default',
+        'serverId': '',
+        'url': defaultUrl,
+      });
+    }
+
+    final rawEpisodes =
+        payload['episodeList'] ??
+        payload['episodes_list'] ??
+        payload['episodes'];
+    final normalizedEpisodes = rawEpisodes is List
+        ? rawEpisodes.map((episode) {
+            final map = _asStringMap(episode);
+            if (map == null) return episode;
+            return {
+              ...map,
+              'title':
+                  map['title'] ?? map['episode'] ?? map['name'] ?? 'Episode',
+              'slug': map['slug'] ?? map['episodeId'] ?? map['id'],
+            };
+          }).toList()
+        : const <dynamic>[];
+
+    final downloadQualities = <Map<String, dynamic>>[];
+    final rawDownloadUrl = _asStringMap(payload['download_url']);
+    if (rawDownloadUrl != null) {
+      for (final entry in rawDownloadUrl.entries) {
+        final links = <Map<String, dynamic>>[];
+        if (entry.value is Map) {
+          for (final linkEntry in (entry.value as Map).entries) {
+            final url = linkEntry.value?.toString().trim() ?? '';
+            if (url.startsWith('http://') || url.startsWith('https://')) {
+              links.add({
+                'title': linkEntry.key.toString(),
+                'serverId': '',
+                'url': url,
+              });
+            }
+          }
+        }
+        if (links.isNotEmpty) {
+          downloadQualities.add({'title': entry.key, 'serverList': links});
+        }
+      }
+    }
+
+    final normalized = <String, dynamic>{
+      'title':
+          payload['title'] ?? payload['episode'] ?? 'Donghua Episode Streaming',
+      'defaultStreamingUrl': defaultUrl,
+      'episodeList': normalizedEpisodes,
+      if (serverList.isNotEmpty)
+        'server': {
+          'qualities': [
+            {'title': 'Streaming', 'serverList': serverList},
+          ],
+        },
+      if (downloadQualities.isNotEmpty)
+        'downloadServer': {'qualities': downloadQualities},
+    };
+
+    return EpisodeStreamData.fromJson(normalized, slug, provider: 'donghua');
   }
 
   // ==========================================
@@ -2361,10 +2588,12 @@ class AnimeApiService extends ChangeNotifier {
           .send(request)
           .then(http.Response.fromStream)
           .timeout(
-            const Duration(seconds: 12),
+            const Duration(seconds: 8),
             onTimeout: () {
               if (!abort.isCompleted) abort.complete();
-              throw TimeoutException('Jikan request timed out');
+              throw const AnimeApiException(
+                'Database MyAnimeList (Jikan) sedang lambat atau tidak merespons. Coba lagi nanti.',
+              );
             },
           );
 

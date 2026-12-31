@@ -321,6 +321,7 @@ class AnimeVideoCard extends StatelessWidget {
                         memCacheWidth: ImageHelper.decodeWidth(context, 116),
                         fadeInDuration: ImageHelper.fadeDuration(context),
                         imageUrl: ImageHelper.getProxiedUrl(item.poster),
+                        httpHeaders: ImageHelper.httpHeadersForUrl(item.poster),
                         fit: BoxFit.cover,
                         placeholder: (_, _) => Container(
                           color: AppTheme.ytSurfaceElevated,
@@ -522,11 +523,13 @@ class AnimeVideoCard extends StatelessWidget {
                           Icon(
                             provider.downloadOnly
                                 ? Icons.folder_zip_outlined
-                                : Icons.arrow_forward_rounded,
-                            color: AppTheme.ytTextSecondary,
-                            size: 17,
+                                : Icons.play_arrow_rounded,
+                            color: provider.downloadOnly
+                                ? AppTheme.brandCyan
+                                : AppTheme.ytRed,
+                            size: 18,
                           ),
-                          const SizedBox(width: 5),
+                          const SizedBox(width: 4),
                           Expanded(
                             child: Text(
                               provider.downloadOnly
@@ -534,9 +537,11 @@ class AnimeVideoCard extends StatelessWidget {
                                   : 'Buka anime',
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: AppTheme.ytTextSecondary,
-                                fontSize: 10,
+                              style: TextStyle(
+                                color: provider.downloadOnly
+                                    ? AppTheme.brandCyan
+                                    : AppTheme.ytRed,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),

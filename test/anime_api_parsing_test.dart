@@ -605,6 +605,105 @@ void main() {
         expect(search, hasLength(1));
         expect(search.single.animeId, 'btth');
         expect(search.single.provider, 'donghua');
+
+        final detail = service.parseDonghuaDetailResponse({
+          'status': 'success',
+          'title': 'Swallowed Star',
+          'alter_title': 'Tunshi Xingkong',
+          'poster': 'https://anichin.moe/poster.webp',
+          'rating': '8.9',
+          'episodes_count': '256',
+          'genres': [
+            {'name': 'Action'},
+          ],
+          'episodes_list': [
+            {'episode': 'Episode 256', 'slug': 'swallowed-star-ep-256'},
+          ],
+        }, 'swallowed-star');
+        expect(detail.title, 'Swallowed Star');
+        expect(detail.score, '8.9');
+        expect(detail.episodeList, hasLength(1));
+
+        final ep = service.parseDonghuaEpisodeResponse({
+          'status': 'success',
+          'episode': 'Swallowed Star Episode 256',
+          'streaming': {
+            'main_url': {'name': 'Okru', 'url': 'https://ok.ru/videoembed/123'},
+            'servers': [
+              {'name': 'Okru', 'url': 'https://ok.ru/videoembed/123'},
+            ],
+          },
+          'episodes_list': [
+            {'episode': 'Episode 256', 'slug': 'swallowed-star-ep-256'},
+          ],
+        }, 'swallowed-star-ep-256');
+        expect(ep.defaultStreamingUrl, 'https://ok.ru/videoembed/123');
+        expect(ep.qualities, hasLength(1));
+        expect(ep.qualities.first.serverList.single.title, 'Okru');
+      },
+    );
+
+    test(
+      'Anime Indo dan Donghub tidak membocorkan JSON mentah ke totalEpisodes',
+      () {
+        final streamDetail = service.parseGenericDetailResponse(
+          {
+            'data': {
+              'title': 'Tantei wa Mou, Shindeiru. Season 2',
+              'poster': 'https://example.com/poster.jpg',
+              'episodes': [
+                {'eps_title': 'Episode 1', 'eps_slug': 'tantei-ep-1'},
+                {'eps_title': 'Episode 2', 'eps_slug': 'tantei-ep-2'},
+              ],
+            },
+          },
+          animeId: 'tantei-s2',
+          provider: 'stream',
+        );
+        expect(streamDetail.totalEpisodes, '2');
+        expect(streamDetail.episodeList.first.title, 'Episode 1');
+        expect(streamDetail.episodeList.first.episodeId, 'tantei-ep-1');
+
+        final donghubDetail = service.parseGenericDetailResponse(
+          {
+            'data': {
+              'title': 'Spiritual Realm Walker',
+              'poster': 'https://donghive.vip/poster.jpg',
+              'episodes': [
+                {
+                  'episode': '01',
+                  'title': 'Spiritual Realm Walker Episode 1',
+                  'slug': 'srw-ep-1',
+                },
+              ],
+            },
+          },
+          animeId: 'srw',
+          provider: 'donghub',
+        );
+        expect(donghubDetail.totalEpisodes, '1');
+        expect(donghubDetail.totalEpisodes, isNot(contains('{')));
+
+        final donghuaHome = service.parseDonghuaHomeResponse({
+          'latest_release': [
+            {
+              'title':
+                  'Oriental Martial Academy Episode 25 Tamat Subtitle Indonesia',
+              'slug':
+                  'oriental-martial-academy-episode-25-tamat-subtitle-indonesia',
+              'href':
+                  '/donghua/episode/oriental-martial-academy-episode-25-tamat-subtitle-indonesia',
+              'poster': 'https://anichin.moe/poster.webp',
+              'current_episode': 'Ep 25',
+            },
+          ],
+        });
+        expect(donghuaHome.single.animeId, 'oriental-martial-academy');
+        expect(
+          donghuaHome.single.directEpisodeId,
+          'oriental-martial-academy-episode-25-tamat-subtitle-indonesia',
+        );
+        expect(donghuaHome.single.episodes, '25');
       },
     );
   });

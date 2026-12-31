@@ -19,15 +19,8 @@ class ShortsShelf extends StatelessWidget {
   Widget build(BuildContext context) {
     if (items.isEmpty) return const SizedBox.shrink();
 
-    return Container(
-      margin: const EdgeInsets.only(top: 8, bottom: 10),
-      padding: const EdgeInsets.symmetric(vertical: 14),
-      decoration: const BoxDecoration(
-        color: AppTheme.ytSurface,
-        border: Border.symmetric(
-          horizontal: BorderSide(color: AppTheme.ytBorder, width: 0.5),
-        ),
-      ),
+    return Padding(
+      padding: const EdgeInsets.only(top: 18, bottom: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -156,6 +149,9 @@ class ShortsShelf extends StatelessWidget {
                             ),
                             fadeInDuration: ImageHelper.fadeDuration(context),
                             imageUrl: ImageHelper.getProxiedUrl(item.poster),
+                            httpHeaders: ImageHelper.httpHeadersForUrl(
+                              item.poster,
+                            ),
                             width: 148,
                             height: 240,
                             fit: BoxFit.cover,

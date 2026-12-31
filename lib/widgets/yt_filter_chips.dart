@@ -17,18 +17,10 @@ class YtFilterChips extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       height:
-          64 +
+          58 +
           (MediaQuery.textScalerOf(context).scale(12) - 12).clamp(0.0, 36.0) *
               1.5,
-      decoration: BoxDecoration(
-        color: AppTheme.ytBackground,
-        border: Border(
-          bottom: BorderSide(
-            color: AppTheme.ytBorder.withValues(alpha: 0.55),
-            width: 0.6,
-          ),
-        ),
-      ),
+      decoration: const BoxDecoration(color: AppTheme.ytBackground),
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: ListView.builder(
         scrollDirection: Axis.horizontal,
@@ -45,24 +37,27 @@ class YtFilterChips extends StatelessWidget {
               selected: isSelected,
               button: true,
               child: InkWell(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(999),
                 onTap: () => onSelected(cat),
                 child: AnimatedContainer(
                   duration: MediaQuery.disableAnimationsOf(context)
                       ? Duration.zero
                       : const Duration(milliseconds: 160),
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
+                    horizontal: 16,
                     vertical: 8,
                   ),
                   decoration: BoxDecoration(
                     color: isSelected
-                        ? AppTheme.ytTextPrimary
+                        ? AppTheme.ytRed
                         : AppTheme.ytChipBackground,
-                    borderRadius: BorderRadius.circular(12),
+                    borderRadius: BorderRadius.circular(999),
                     border: isSelected
                         ? null
-                        : Border.all(color: AppTheme.ytBorder, width: 0.7),
+                        : Border.all(
+                            color: AppTheme.ytBorder.withValues(alpha: 0.7),
+                            width: 0.7,
+                          ),
                   ),
                   child: Center(
                     child: Text(
@@ -70,11 +65,11 @@ class YtFilterChips extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: isSelected
-                            ? FontWeight.bold
-                            : FontWeight.w500,
+                            ? FontWeight.w800
+                            : FontWeight.w600,
                         color: isSelected
-                            ? AppTheme.ytChipSelectedText
-                            : AppTheme.ytTextPrimary,
+                            ? Colors.white
+                            : AppTheme.ytTextSecondary,
                       ),
                     ),
                   ),

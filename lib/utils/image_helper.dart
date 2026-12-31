@@ -38,6 +38,23 @@ class ImageHelper {
   static bool _requiresCorsProxy(String host) =>
       host == 'otakudesu.blog' || host.endsWith('.otakudesu.blog');
 
+  static Map<String, String>? httpHeadersForUrl(String originalUrl) {
+    final host = Uri.tryParse(originalUrl.trim())?.host.toLowerCase() ?? '';
+    if (host == 'anichin.moe' || host.endsWith('.anichin.moe')) {
+      return const {
+        'Referer': 'https://anichin.moe/',
+        'User-Agent': 'Mozilla/5.0',
+      };
+    }
+    if (host == 'donghive.vip' || host.endsWith('.donghive.vip')) {
+      return const {
+        'Referer': 'https://donghive.vip/',
+        'User-Agent': 'Mozilla/5.0',
+      };
+    }
+    return null;
+  }
+
   /// Checks whether a URL is likely a direct playable video stream.
   /// Used by VideoPlayerEmbed to decide between native player vs WebView.
   static bool isDirectStreamUrl(String url) {

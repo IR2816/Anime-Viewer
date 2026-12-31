@@ -22,15 +22,8 @@ class ContinueWatchingShelf extends StatelessWidget {
   Widget build(BuildContext context) {
     if (items.isEmpty) return const SizedBox.shrink();
 
-    return Container(
-      margin: const EdgeInsets.only(top: 14, bottom: 4),
-      padding: const EdgeInsets.symmetric(vertical: 14),
-      decoration: const BoxDecoration(
-        color: AppTheme.ytSurface,
-        border: Border.symmetric(
-          horizontal: BorderSide(color: AppTheme.ytBorder, width: 0.5),
-        ),
-      ),
+    return Padding(
+      padding: const EdgeInsets.only(top: 18, bottom: 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -173,6 +166,10 @@ class ContinueWatchingShelf extends StatelessWidget {
                                       imageUrl: ImageHelper.getProxiedUrl(
                                         item.poster,
                                       ),
+                                      httpHeaders:
+                                          ImageHelper.httpHeadersForUrl(
+                                            item.poster,
+                                          ),
                                       fit: BoxFit.cover,
                                       errorWidget: (_, _, _) => Container(
                                         color: AppTheme.ytSurfaceElevated,

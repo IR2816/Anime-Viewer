@@ -9,6 +9,8 @@ class PlayerFrame extends StatelessWidget {
     required this.locked,
     required this.onSelectServer,
     required this.onToggleLock,
+    this.isLandscape = false,
+    this.onToggleLandscape,
     this.blockedPopups = 0,
   });
 
@@ -16,8 +18,10 @@ class PlayerFrame extends StatelessWidget {
   final String serverName;
   final bool locked;
   final int blockedPopups;
+  final bool isLandscape;
   final VoidCallback onSelectServer;
   final VoidCallback onToggleLock;
+  final VoidCallback? onToggleLandscape;
 
   @override
   Widget build(BuildContext context) {
@@ -65,6 +69,18 @@ class PlayerFrame extends StatelessWidget {
                       padding: EdgeInsets.symmetric(horizontal: 8),
                       child: Icon(Icons.shield_outlined, size: 20),
                     ),
+                  ),
+                if (onToggleLandscape != null)
+                  IconButton(
+                    tooltip: isLandscape
+                        ? 'Kembali ke potret'
+                        : 'Putar layar lanskap',
+                    onPressed: onToggleLandscape,
+                    isSelected: isLandscape,
+                    selectedIcon: const Icon(
+                      Icons.screen_lock_portrait_rounded,
+                    ),
+                    icon: const Icon(Icons.screen_rotation_rounded, size: 20),
                   ),
                 IconButton(
                   tooltip: locked

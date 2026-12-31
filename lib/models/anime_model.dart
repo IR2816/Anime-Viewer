@@ -239,7 +239,14 @@ class AnimeDetail {
       type: json['type']?.toString(),
       status: json['status']?.toString(),
       totalEpisodes:
-          json['totalEpisodes']?.toString() ?? json['episodes']?.toString(),
+          json['totalEpisodes']?.toString() ??
+          (json['episodes'] is List
+              ? ((json['episodes'] as List).isNotEmpty
+                    ? '${(json['episodes'] as List).length}'
+                    : null)
+              : json['episodes'] is Map
+              ? null
+              : json['episodes']?.toString()),
       duration: json['duration']?.toString(),
       releaseDate: json['releaseDate']?.toString(),
       studio: json['studio']?.toString(),

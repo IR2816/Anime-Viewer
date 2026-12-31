@@ -6,28 +6,28 @@ import 'app_page_transitions.dart';
 class AppTheme {
   // AnimeTube visual system. Legacy yt* names are kept to avoid duplicating
   // color decisions throughout widgets while the brand moves beyond YouTube.
-  static const Color ytBackground = Color(0xFF080B12);
-  static const Color ytSurface = Color(0xE6111722);
-  static const Color ytSurfaceElevated = Color(0xF0182130);
-  static const Color ytBorder = Color(0xFF2D3A50);
-  static const Color glassSurface = Color(0xC7141C2A);
-  static const Color glassChrome = Color(0xD90D131E);
-  static const Color glassBorder = Color(0x665D6D87);
-  static const Color glassHighlight = Color(0x338DA2C2);
-  static const Color ytRed = Color(0xFFFF4D6D);
-  static const Color ytRedDark = Color(0xFFE2385C);
-  static const Color brandPurple = Color(0xFF9A7BFF);
-  static const Color brandCyan = Color(0xFF62D9E8);
-  static const Color brandGold = Color(0xFFFFC857);
-  static const Color success = Color(0xFF58D6A7);
+  static const Color ytBackground = Color(0xFF0A0D14);
+  static const Color ytSurface = Color(0xFF121620);
+  static const Color ytSurfaceElevated = Color(0xFF1A202E);
+  static const Color ytBorder = Color(0xFF252D3F);
+  static const Color glassSurface = Color(0xDB121620);
+  static const Color glassChrome = Color(0xEB0E121B);
+  static const Color glassBorder = Color(0x4D5B6B88);
+  static const Color glassHighlight = Color(0x268DA2C2);
+  static const Color ytRed = Color(0xFFFF4769);
+  static const Color ytRedDark = Color(0xFFE12D53);
+  static const Color brandPurple = Color(0xFFA78BFA);
+  static const Color brandCyan = Color(0xFF4DD9E8);
+  static const Color brandGold = Color(0xFFFFD166);
+  static const Color success = Color(0xFF34D399);
 
-  static const Color ytTextPrimary = Color(0xFFF6F7FB);
-  static const Color ytTextSecondary = Color(0xFFACB6C8);
-  static const Color ytTextTertiary = Color(0xFF778297);
+  static const Color ytTextPrimary = Color(0xFFF8FAFC);
+  static const Color ytTextSecondary = Color(0xFF94A3B8);
+  static const Color ytTextTertiary = Color(0xFF64748B);
 
-  static const Color ytChipBackground = Color(0xFF151D2A);
+  static const Color ytChipBackground = Color(0xFF161B26);
   static const Color ytChipSelected = ytRed;
-  static const Color ytChipSelectedText = ytBackground;
+  static const Color ytChipSelectedText = Colors.white;
 
   static ThemeData get darkTheme => buildDarkTheme();
 
